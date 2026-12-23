@@ -17,7 +17,7 @@ import {
   type WebGPURenderer,
 } from 'three/webgpu';
 import { Fn, Loop, exp, float, luminance, renderGroup, screenUV, smoothstep, texture, uniform, vec3, vec4 } from 'three/tsl';
-import { renderPass } from '@frameslice/adapter-three';
+import { renderPass } from './stage';
 
 const TAPS = 9;
 const RADIUS = 10;

@@ -62,7 +62,6 @@ export async function startGame(stage: HTMLElement, onFault: (why: string) => vo
         quality: isQualityName(picked) ? picked : isTouchScreen() ? 'low' : 'medium',
         forceWebGL,
         keepWebGPU: renderer === 'webgpu',
-        mode: 'scheduled',
       });
       return { canvas, run };
     } catch (e) {

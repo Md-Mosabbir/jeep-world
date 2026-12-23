@@ -7,7 +7,7 @@
  */
 import { HalfFloatType, MeshBasicNodeMaterial, QuadMesh, RenderTarget, type WebGPURenderer } from 'three/webgpu';
 import { mx_fractal_noise_float, renderGroup, uniform, uv, vec3, vec4 } from 'three/tsl';
-import { renderPass } from '@frameslice/adapter-three';
+import { renderPass } from './stage';
 
 export function createLoad() {
   const target = new RenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });

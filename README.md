@@ -2,7 +2,7 @@
 
 An endless jeep driving game in the browser: hills, lakes, a winding road, jumps, weather, seasons and a day cycle. Next.js for the app, Three.js on WebGPU for the world, with WebGL 2 as the fallback.
 
-Copied from the jeep scene of [Frameslice](https://github.com/Md-Mosabbir/frameslice), without its dashboard and benchmark. The Frameslice scheduler still runs the per-frame work (`packages/core`).
+Copied from the jeep scene of [Frameslice](https://github.com/Md-Mosabbir/frameslice), without its dashboard and benchmark. The Frameslice scheduler runs the per-frame work, from npm: [`@frameslice/kit`](https://www.npmjs.com/package/@frameslice/kit).
 
 ## Run it
 
@@ -38,7 +38,6 @@ Touch screens get a stick and buttons. Add `?renderer=webgl` or `?quality=low` (
 | `src/game` | The engine, with no React. `start-game.ts` is the way in |
 | `src/game/scene` | The world, the jeep and its physics |
 | `src/game/audio` | Sounds, all made in code |
-| `packages` | The Frameslice scheduler and its Three.js adapter |
 | `tests` | Tests for the world, the jeep and the sounds |
 
 Third-party credits are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

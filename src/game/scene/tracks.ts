@@ -61,7 +61,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
-import { renderPass } from '@frameslice/adapter-three';
+import { renderPass } from './stage';
 
 const SUBDIVISIONS = 128;
 const TIME_THROTTLE = 1 / 30;

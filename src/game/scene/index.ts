@@ -17,12 +17,7 @@
  * on I/O, and do not age. A starved job shows: chunks pop in late, trees
  * appear after the ground, clouds and the minimap freeze, dust hangs.
  */
-import type { JobSpec } from "@frameslice/core";
-import {
-  ThreeAdapter,
-  renderPass,
-  type ThreeLayer,
-} from "@frameslice/adapter-three";
+import { backendName, gpuIdle, renderPass, type Layer, type SceneJob } from "./stage";
 import {
   Color,
   DirectionalLight,
@@ -113,7 +108,6 @@ export {
   type Quality,
   type QualityName,
 } from "./quality";
-export { isWebGPUAvailable } from "@frameslice/adapter-three";
 import { gpuInfo, type GpuInfo } from "./gpuinfo";
 export type { GpuInfo } from "./gpuinfo";
 export type { DriveInput } from "../vehicle";
@@ -224,13 +218,17 @@ export interface Demo {
   readonly gpu: GpuInfo;
   /** Pixels in the canvas's drawing buffer right now. */
   readonly drawPixels: number;
-  adapter: ThreeAdapter;
+  /** 'WebGPU' or 'WebGL 2'. */
+  readonly backend: string;
   /** Register these, in this order, with the Scheduler. */
-  jobs: JobSpec<ThreeLayer>[];
+  jobs: SceneJob[];
+  /** Moves the world on by one frame. Call before the jobs. */
+  advance(): void;
+  /** Seconds on the scene's clock. */
+  now(): number;
   camera: PerspectiveCamera;
   targets: { scene: RenderTarget; sky: RenderTarget; minimap: RenderTarget };
   resize(width: number, height: number): void;
-  setPressure(x: number): void;
   readonly quality: Quality;
   /** Changes the pixel ratio and the view distance at once. */
   setQuality(q: Quality): void;
@@ -240,8 +238,6 @@ export interface Demo {
   /** Simulation: extra full-screen GPU passes in the draw job, standing in for a heavier game. */
   setGpuLoad(passes: number): void;
   readonly gpuLoad: number;
-  /** Runs every job once, with no scheduler and no timing: the baseline to compare against. */
-  renderAll(): void;
   /** Keys or touch: throttle and steer in -1..1. Used while the autopilot is off. */
   setInput(input: DriveInput): void;
   /** The wide grass field (true, the default) or the near one bench runs measured with (false). */
@@ -316,38 +312,24 @@ async function defaultFetch(url: URL): Promise<ArrayBuffer | null> {
 }
 
 /** A job whose work is CPU only (plus the buffer upload it causes at draw time). */
-class CpuLayer implements ThreeLayer {
-  readonly target = null;
-  readonly weight = 0;
+class CpuLayer implements Layer {
   constructor(private readonly work: (timeSec: number) => void) {}
-  render(_r: WebGPURenderer, _t: RenderTarget | null, timeSec: number): void {
+  render(_r: WebGPURenderer, timeSec: number): void {
     this.work(timeSec);
   }
 }
 
-/** A job that draws its own passes; `repeats` grows with pressure. */
-class GpuLayer implements ThreeLayer {
-  readonly target = null;
+/** A job that draws its own passes. */
+class GpuLayer implements Layer {
   constructor(
-    private readonly draw: (
-      r: WebGPURenderer,
-      timeSec: number,
-      repeats: number,
-    ) => void,
-    private readonly compileFn: (r: WebGPURenderer) => Promise<void>,
-    readonly weight = 1,
-    readonly last = false,
+    private readonly draw: (r: WebGPURenderer, timeSec: number) => void,
+    private readonly compileFn: (r: WebGPURenderer) => Promise<void> = async () => {},
   ) {}
   compile(r: WebGPURenderer): Promise<void> {
     return this.compileFn(r);
   }
-  render(
-    r: WebGPURenderer,
-    _t: RenderTarget | null,
-    timeSec: number,
-    repeats: number,
-  ): void {
-    this.draw(r, timeSec, repeats);
+  render(r: WebGPURenderer, timeSec: number): void {
+    this.draw(r, timeSec);
   }
 }
 
@@ -383,8 +365,7 @@ export async function createDemo(
     canvas,
     antialias: false,
     alpha: false,
-    trackTimestamp: true,
-    forceWebGL: opts.forceWebGL ?? false,
+      forceWebGL: opts.forceWebGL ?? false,
     powerPreference: "high-performance",
   });
   await renderer.init();
@@ -812,10 +793,12 @@ export async function createDemo(
       : 0;
   };
 
-  const adapter = new ThreeAdapter(renderer, {
-    pressure: opts.pressure ?? 1,
-    beforeBatch,
-  });
+  const startedAt = performance.now();
+  const now = () => (performance.now() - startedAt) / 1000;
+  const renderLayers = (some: readonly Layer[]) => {
+    beforeBatch(now());
+    for (const l of some) l.render(renderer, now());
+  };
 
   // --- Targets and passes --------------------------------------------------
   const sceneRT = new RenderTarget(1, 1, {
@@ -860,7 +843,7 @@ export async function createDemo(
     frames: number;
   }[] = [];
   let photoSize: [number, number] | null = null;
-  const takeShot = (r: Parameters<ThreeLayer["render"]>[0]) => {
+  const takeShot = (r: WebGPURenderer) => {
     if (photoWanted.length === 0) return;
     const want = photoWanted;
     photoWanted = [];
@@ -908,7 +891,7 @@ export async function createDemo(
   let sound: ((s: SoundState, dt: number) => void) | null = null;
   let soundActive: () => boolean = () => false;
   let lastSound = Number.NaN;
-  const layers: Record<JobName | "draw", ThreeLayer> = {
+  const layers: Record<JobName | "draw", Layer> = {
     terrain: new CpuLayer(() => field.build(1, 4)),
     props: new CpuLayer(() => {
       let n = 0;
@@ -1074,27 +1057,20 @@ export async function createDemo(
         snow: seasons.state.snow,
       }, dt);
     }),
-    photo: new GpuLayer(
-      (r) => takeShot(r),
-      async () => {},
-      0,
-    ),
+    photo: new GpuLayer((r) => takeShot(r)),
     tracks: new GpuLayer(
-      (r, _t, repeats) => {
-        for (let i = 0; i < repeats; i++) tracks.render(r);
-      },
+      (r) => tracks.render(r),
       (r) => tracks.compile(r),
-      0.3,
     ),
     sky: new GpuLayer(
-      (r, _t, repeats) => {
-        for (let i = 0; i < repeats * loads.sky; i++)
+      (r) => {
+        for (let i = 0; i < loads.sky; i++)
           renderPass(r, sky.quad, sky.quad.camera, sky.target);
       },
       (r) => compileInto(r, sky.quad, sky.quad.camera, sky.target),
     ),
     minimap: new GpuLayer(
-      (r, _t, repeats) => {
+      (r) => {
         mapCam.position.set(vehicle.x, vehicle.y + 300, vehicle.z);
         mapCam.up.set(vehicle.forwardX, 0, vehicle.forwardZ);
         mapCam.lookAt(vehicle.x, vehicle.y, vehicle.z);
@@ -1104,7 +1080,7 @@ export async function createDemo(
         // minimap reuses the main view's instead of paying for its own.
         const shadowWas = sun.shadow.autoUpdate;
         sun.shadow.autoUpdate = false;
-        for (let i = 0; i < repeats * loads.minimap; i++)
+        for (let i = 0; i < loads.minimap; i++)
           renderPass(r, scene, mapCam, mapRT, true, fogColor.getHex(), 1);
         sun.shadow.autoUpdate = shadowWas;
         props.foliage.seeThrough.value = 1;
@@ -1112,7 +1088,7 @@ export async function createDemo(
       (r) => compileInto(r, scene, mapCam, mapRT),
     ),
     bloom: new GpuLayer(
-      (r, _t, repeats) => bloom.render(r, repeats * loads.bloom),
+      (r) => bloom.render(r, loads.bloom),
       (r) => bloom.compile(r),
     ),
     draw: new GpuLayer(
@@ -1126,8 +1102,6 @@ export async function createDemo(
         await compileInto(r, composite.quad, composite.quad.camera, null);
         await load.compile(r);
       },
-      0,
-      true,
     ),
   };
 
@@ -1197,12 +1171,12 @@ export async function createDemo(
     "photo",
     "audio",
   ];
-  const jobs: JobSpec<ThreeLayer>[] = optional.map((name) => ({
+  const jobs: SceneJob[] = optional.map((name) => ({
     name,
     priority: JOB_PRIORITIES[name],
     costHintMs: JOB_COST_HINTS[name],
     color: JOB_COLORS[name],
-    handle: layers[name],
+    layer: layers[name],
     ...(hasWork[name] ? { hasWork: hasWork[name] } : {}),
   }));
   jobs.push({
@@ -1210,9 +1184,9 @@ export async function createDemo(
     mandatory: true,
     costHintMs: JOB_COST_HINTS.draw,
     color: JOB_COLORS.draw,
-    handle: layers.draw,
+    layer: layers.draw,
   });
-  const all: ThreeLayer[] = [...optional.map((n) => layers[n]), layers.draw];
+  const all: Layer[] = [...optional.map((n) => layers[n]), layers.draw];
 
   // --- Size ------------------------------------------------------------------
   const size = new Vector2();
@@ -1272,16 +1246,19 @@ export async function createDemo(
   const weatherMeshes = [rain.mesh, ...lightnings.meshes];
   const shown = weatherMeshes.map((m) => m.visible);
   for (const m of weatherMeshes) m.visible = true;
-  await adapter.compileLayers(all);
+  // A layer that fails here is compiled by its first drawing instead.
+  for (const l of all) await l.compile?.(renderer).catch(() => {});
   weatherMeshes.forEach((m, i) => (m.visible = shown[i]!));
-  adapter.renderLayers(all);
-  await adapter.gpuIdle();
+  renderLayers(all);
+  await gpuIdle(renderer);
   lastT = Number.NaN;
 
   return {
     renderer,
-    adapter,
+    backend: backendName(renderer),
     jobs,
+    now,
+    advance: () => beforeBatch(now()),
     camera,
     gpu,
     get drawPixels() {
@@ -1290,9 +1267,8 @@ export async function createDemo(
     targets: { scene: sceneRT, sky: sky.target, minimap: mapRT },
     resize(width, height) {
       applySize(width, height);
-      adapter.renderLayers([layers.bloom, layers.minimap, layers.draw]);
+      renderLayers([layers.bloom, layers.minimap, layers.draw]);
     },
-    setPressure: (x) => adapter.setPressure(x),
     get quality() {
       return quality;
     },
@@ -1319,7 +1295,6 @@ export async function createDemo(
     get gpuLoad() {
       return load.passes;
     },
-    renderAll: () => adapter.renderUnscheduled(all),
     setInput(input) {
       manual = input;
     },

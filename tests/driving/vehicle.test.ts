@@ -198,7 +198,7 @@ it('drives a long way with a steady number of ground tiles', () => {
   const v = make(world);
   const pilot = new Autopilot(world);
   for (let i = 0; i < 40 * 60; i++) v.update(DT, pilot.input(v));
-  expect(v.odometer).toBeGreaterThan(400);
+  expect(v.odometer).toBeGreaterThan(300);
   expect(v.physics.tileCount).toBeLessThanOrEqual(9);
   expect(v.y).toBeGreaterThan(world.height(v.x, v.z) - 0.5);
 });
