@@ -18,6 +18,8 @@ export interface BiomeSpec {
   floor: RGB;
   rock: RGB;
   rockDark: RGB;
+  /** Its grass: two colours that grow in patches, and how tall it is next to the meadow's. */
+  grass: { colour: RGB; patch: RGB; height: number };
   /** What its open ground is called (see Ground in terrain.ts). */
   ground: 'grass' | 'sand' | 'snow' | 'clay' | 'moss';
   /** Snow lying all year, 0..1. */
@@ -37,6 +39,7 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     floor: hex(0xb8b62e),
     rock: hex(0xa1978c),
     rockDark: hex(0x7c736a),
+    grass: { colour: hex(0xb8b62e), patch: hex(0xb8b62e), height: 1 },
     ground: 'grass',
     snow: 0,
     green: 1,
@@ -48,6 +51,7 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     floor: hex(0xf2cf85),
     rock: hex(0xd9a35f),
     rockDark: hex(0xb97f48),
+    grass: { colour: hex(0xe3bf5a), patch: hex(0xa9ad4c), height: 1.1 },
     ground: 'sand',
     snow: 0,
     green: 0,
@@ -59,6 +63,7 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     floor: hex(0xe9f0f7),
     rock: hex(0x8f9bb0),
     rockDark: hex(0x67738a),
+    grass: { colour: hex(0xdceaf0), patch: hex(0x9cc7bd), height: 0.85 },
     ground: 'snow',
     snow: 1,
     green: 0,
@@ -70,6 +75,7 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     floor: hex(0xd97a45),
     rock: hex(0xc95f38),
     rockDark: hex(0x8e3b2c),
+    grass: { colour: hex(0xe2963f), patch: hex(0xb8442c), height: 1 },
     ground: 'clay',
     snow: 0,
     green: 0,
@@ -81,6 +87,7 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     floor: hex(0x3f7f72),
     rock: hex(0x6b5b8c),
     rockDark: hex(0x47386b),
+    grass: { colour: hex(0x3fb08f), patch: hex(0x8f63d6), height: 1.35 },
     ground: 'moss',
     snow: 0,
     green: 0.12,
@@ -118,4 +125,17 @@ export function mixColour(w: Weights, key: 'floor' | 'rock' | 'rockDark'): RGB {
     for (let i = 0; i < 3; i++) out[i]! += c[i]! * w[b];
   }
   return out;
+}
+
+/** The grass at a climate: its colour, `patch` (0..1) of the way to the second one, and its height. */
+export function mixGrass(w: Weights, patch: number): { colour: RGB; height: number } {
+  const colour: RGB = [0, 0, 0];
+  let height = 0;
+  for (const b of BIOMES) {
+    if (w[b] < 0.01) continue;
+    const g = SPECS[b].grass;
+    for (let i = 0; i < 3; i++) colour[i]! += (g.colour[i]! + (g.patch[i]! - g.colour[i]!) * patch) * w[b];
+    height += g.height * w[b];
+  }
+  return { colour, height };
 }

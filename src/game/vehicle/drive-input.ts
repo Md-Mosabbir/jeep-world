@@ -7,6 +7,8 @@ export interface DriveInput {
   brake?: boolean;
   /** Slide on the ground; in the air, steering rolls instead of turning. */
   drift?: boolean;
+  /** The secondary rotation: while held in the air, steering rolls. Does nothing on the ground. */
+  combo?: boolean;
   boost?: boolean;
   /** Tip in the air (1 nose down, -1 up), when it differs from the throttle: a touch stick. */
   pitch?: number;

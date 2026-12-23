@@ -17,6 +17,8 @@ export const BOOST = {
 export class BoostMeter {
   /** 0 empty, 1 full. */
   level = 1;
+  /** How many times faster it burns than usual (races set this). */
+  burn = 1;
   private dry = false;
 
   /** Advances the meter and says whether boost pushes in this step. */
@@ -24,7 +26,7 @@ export class BoostMeter {
     if (this.dry && this.level >= BOOST.restart) this.dry = false;
     const on = wanted && (!airborne || !this.dry);
     let rate = airborne ? BOOST.refillAir + (spinning ? BOOST.refillSpin : 0) : BOOST.refillGround;
-    if (on && airborne) rate -= BOOST.use;
+    if (on && airborne) rate -= BOOST.use * this.burn;
     this.level = Math.min(1, Math.max(0, this.level + rate * dt));
     if (this.level === 0) this.dry = true;
     return on;

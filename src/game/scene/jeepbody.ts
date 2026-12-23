@@ -49,8 +49,9 @@ export const MD_WHEEL = { r: 0.31, width: 0.22 };
 export const WHEEL_SCALE = { radial: WHEEL.r / MD_WHEEL.r, width: 1.15 };
 
 /** The paint runs from the bottom colour to the top one, as his cars do. */
-const PAINT_LOW = "#6b1d1a";
-const PAINT_HIGH = "#c8452f";
+const PAINT = "#c8452f";
+/** The bottom colour, as a share of the top one. */
+const PAINT_LOW = 0.24;
 const TRIM = "#3b3b47";
 const METAL = "#9a949a";
 const GLASS = "#252a33";
@@ -70,7 +71,6 @@ type Profile = [number, number][];
 type Fill = string | "paint" | "own";
 
 const _c = new Color();
-const _c2 = new Color();
 
 function linear(hex: string): [number, number, number] {
   _c.set(hex);
@@ -82,6 +82,8 @@ class Builder {
   private readonly pos: number[] = [];
   private readonly nor: number[] = [];
   private readonly col: number[] = [];
+  /** Painted vertices: index, then how far up the gradient. */
+  private readonly painted: number[] = [];
 
   add(geo: BufferGeometry, fill: Fill, glow = 0, m?: Matrix4): this {
     let g = geo.index ? geo.toNonIndexed() : geo;
@@ -92,8 +94,6 @@ class Builder {
     const n = g.getAttribute("normal");
     const own = fill === "own" ? g.getAttribute("color") : null;
     const solid = fill === "paint" || own ? null : linear(fill);
-    const lo = linear(PAINT_LOW);
-    const hi = linear(PAINT_HIGH);
     for (let i = 0; i < p.count; i++) {
       const y = p.getY(i);
       this.pos.push(p.getX(i), y, p.getZ(i));
@@ -102,11 +102,8 @@ class Builder {
       else if (solid) this.col.push(...solid, glow);
       else {
         const t = Math.min(1, Math.max(0, (y + 0.45) / 1.0));
-        const s = t * t * (3 - 2 * t);
-        _c.setRGB(...lo);
-        _c2.setRGB(...hi);
-        _c.lerp(_c2, s);
-        this.col.push(_c.r, _c.g, _c.b, glow);
+        this.painted.push(this.col.length / 4, t * t * (3 - 2 * t));
+        this.col.push(0, 0, 0, glow);
       }
     }
     if (g !== geo) g.dispose();
@@ -119,9 +116,23 @@ class Builder {
     g.setAttribute("position", new BufferAttribute(new Float32Array(this.pos), 3));
     g.setAttribute("normal", new BufferAttribute(new Float32Array(this.nor), 3));
     g.setAttribute("color", new BufferAttribute(new Float32Array(this.col), 4));
+    g.userData.painted = this.painted;
+    paintBody(g, PAINT);
     g.computeBoundingSphere();
     return g;
   }
+}
+
+/** Gives the painted faces of a body another colour. */
+export function paintBody(g: BufferGeometry, hex: string): void {
+  const painted = g.userData.painted as number[];
+  const colours = g.getAttribute("color");
+  const top = linear(hex);
+  for (let k = 0; k < painted.length; k += 2) {
+    const share = PAINT_LOW + (1 - PAINT_LOW) * painted[k + 1]!;
+    colours.setXYZ(painted[k]!, top[0] * share, top[1] * share, top[2] * share);
+  }
+  colours.needsUpdate = true;
 }
 
 /**

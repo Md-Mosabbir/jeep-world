@@ -3,7 +3,8 @@ import { DataUtils, Group } from 'three/webgpu';
 import { float, vec3 } from 'three/tsl';
 import { Wind, perlinTexture } from '../../src/game/scene/foliage';
 import { GRASS_CELL, GRASS_MAP, Grass, grassKey } from '../../src/game/scene/grass';
-import { World } from '../../src/game/scene/terrain';
+import { World, isGrassy } from '../../src/game/scene/terrain';
+import { BIOMES } from '../../src/game/world/biomes';
 
 const shading = { lightDir: vec3(0, 1, 0), fogFactor: float(0), fogColor: vec3(1, 1, 1), bounceColor: vec3(0, 0, 0) };
 
@@ -46,6 +47,30 @@ describe("Bruno Simon's grass on our hills", () => {
     const strip = grass.pending;
     expect(strip).toBeGreaterThan(0);
     expect(strip).toBeLessThan(6);
+  });
+
+  it('grows on open ground in every biome, in its own colour', () => {
+    const { world } = makeGrass();
+    const seen = new Map<string, string>();
+    for (let z = 0; z < 20000; z += 100) {
+      const x = world.roadX(z) + 30;
+      const w = world.biomes(x, z);
+      const b = world.biome(x, z);
+      if (w[b] < 0.95 || !isGrassy(world.ground(x, z, 1))) continue;
+      seen.set(b, world.grass(x, z).colour.map(c => c.toFixed(1)).join());
+    }
+    expect([...seen.keys()].sort()).toEqual([...BIOMES].sort());
+    expect(new Set(seen.values()).size).toBe(BIOMES.length);
+  });
+
+  it('leaves no grass from the old place after a jump', () => {
+    const { grass } = makeGrass();
+    grass.focusOn(0, 0);
+    grass.layout(Infinity);
+    // 640 m on, where the keys repeat.
+    grass.focusOn(30, 640);
+    const none = DataUtils.toHalfFloat(255);
+    for (let t = 0; t < GRASS_MAP * GRASS_MAP; t++) if (grass.data[t * 4 + 3] !== none) throw new Error(`cell ${t} is stale`);
   });
 
   it('keys tell the 64 m squares apart, also below zero', () => {

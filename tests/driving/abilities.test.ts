@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AIR, TurnCounter, airSpin } from '../../src/game/abilities/air-control';
 import { BoostMeter } from '../../src/game/abilities/boost';
 import { Drift } from '../../src/game/abilities/drift';
+import { toDrive } from '../../src/game/input/controls';
 import { defaultBindings, keyName, readBindings, rebind } from '../../src/game/input/bindings';
 import { Look } from '../../src/game/input/look';
 import type { V3 } from '../../src/game/physics/math';
@@ -73,6 +74,8 @@ describe('air control', () => {
   });
 });
 
+const NO_PAD = { throttle: 0, steer: 0, pitch: 0, active: false, boost: false, drift: false, jump: false };
+
 describe('looking around', () => {
   it('turns while held, stays there, and one press puts it back', () => {
     const l = new Look();
@@ -101,6 +104,14 @@ describe('key bindings', () => {
     expect(b.jump).toEqual(['Space']);
     expect(b.drift).toEqual([]);
     expect(rebind(b, 'jump', 'Escape')).toEqual(b);
+  });
+
+  it('lets the rotation combo share Shift with boost', () => {
+    const b = defaultBindings();
+    expect(b.combo).toEqual(b.boost);
+    expect(rebind(b, 'combo', 'KeyX').boost).toEqual(['ShiftLeft', 'ShiftRight']);
+    expect(rebind(b, 'boost', 'KeyX').combo).toEqual(['ShiftLeft', 'ShiftRight']);
+    expect(toDrive(new Set(['boost', 'combo', 'left']), NO_PAD)).toMatchObject({ boost: true, combo: true, steer: 1 });
   });
 
   it('keeps the defaults when what was saved is broken', () => {

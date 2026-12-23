@@ -3,13 +3,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AirHud } from '@/components/hud/air-hud';
 import { BoostMeter } from '@/components/hud/boost-meter';
+import { FriendsPanel } from '@/components/friends/friends-panel';
+import { Notice } from '@/components/hud/notice';
 import { ControlsPanel } from '@/components/menu/controls-panel';
 import { HomeMenu } from '@/components/menu/home-menu';
 import menu from '@/components/menu/menu.module.css';
+import { RaceHud } from '@/components/race/race-hud';
+import { RacePanel } from '@/components/race/race-panel';
+import { cleanCode } from '@/game/net/identity';
 import { defaultBindings, loadBindings, saveBindings, type Bindings } from '@/game/input/bindings';
 import { useGame } from './use-game';
 
-type Screen = 'home' | 'controls' | 'drive';
+type Screen = 'home' | 'controls' | 'friends' | 'race' | 'drive';
 
 /** The whole game: the world, and the menus and meters over it. The world drives itself behind the menus. */
 export function GameView() {
@@ -23,6 +28,34 @@ export function GameView() {
   // After mounting, so the server and the first browser render agree.
   useEffect(() => setBindings(loadBindings()), []);
   useEffect(() => game?.setPlaying(driving), [game, driving]);
+
+  // An invite link (?join=CODE) opens the friends screen once the world is there.
+  const [invite, setInvite] = useState<string | null>(null);
+  useEffect(() => {
+    if (!game) return;
+    const url = new URL(location.href);
+    const code = cleanCode(url.searchParams.get('join'));
+    if (!url.searchParams.has('join')) return;
+    url.searchParams.delete('join');
+    history.replaceState(null, '', url);
+    if (!code) return;
+    setInvite(code);
+    setScreen('friends');
+  }, [game]);
+
+  // When a race starts, whoever started it, everybody drives.
+  useEffect(() => {
+    if (!game) return;
+    let race = game.session.view.race;
+    return game.session.subscribe(() => {
+      const now = game.session.view.race;
+      if (now && now !== race) {
+        setStarted(true);
+        setScreen('drive');
+      }
+      race = now;
+    });
+  }, [game]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -52,14 +85,20 @@ export function GameView() {
         <>
           <AirHud read={game.air} />
           <BoostMeter read={game.readout} />
+          <RaceHud session={game.session} />
           <button type="button" className="stage-menu" onClick={() => setScreen('home')}>Menu</button>
         </>
       )}
+      {game && <Notice session={game.session} />}
       {!error && !driving && (
         <div className={menu.overlay}>
           {screen === 'home' && (
-            <HomeMenu ready={!!game} started={started} onPlay={play} onControls={() => setScreen('controls')} />
+            <HomeMenu ready={!!game} started={started} onPlay={play} onFriends={() => setScreen('friends')} onRace={() => setScreen('race')} onControls={() => setScreen('controls')} />
           )}
+          {screen === 'friends' && game && (
+            <FriendsPanel session={game.session} invite={invite} onJoined={play} onRace={() => setScreen('race')} onBack={() => setScreen('home')} />
+          )}
+          {screen === 'race' && game && <RacePanel game={game} onBack={() => setScreen('home')} />}
           {screen === 'controls' && (
             <ControlsPanel bindings={bindings} onChange={changeKeys} onBack={() => setScreen('home')} />
           )}

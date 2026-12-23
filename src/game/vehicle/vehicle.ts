@@ -335,12 +335,13 @@ export class Vehicle {
     if (this.latched && input.throttle < 0.3) this.latched = false;
     if (touching || this.righting > 0) return;
     const steer = clamp1(input.steer);
+    const rolling = !!(input.drift || input.combo);
     const sticks: AirSticks = this.airControl
       ? {
           pitch: clamp1(input.pitch ?? (this.latched ? 0 : input.throttle)),
-          yaw: input.drift ? 0 : steer,
+          yaw: rolling ? 0 : steer,
           // Rolling left drops the left (+x) side: a negative turn about the nose.
-          roll: -clamp1((input.roll ?? 0) + (input.drift ? steer : 0)),
+          roll: -clamp1((input.roll ?? 0) + (rolling ? steer : 0)),
         }
       : { pitch: 0, yaw: 0, roll: 0 };
     if (isTurning(sticks)) this.steered = true;

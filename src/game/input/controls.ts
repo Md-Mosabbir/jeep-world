@@ -28,6 +28,7 @@ export function toDrive(held: ReadonlySet<Action>, pad: PadState): DriveInput {
     roll: on('rollLeft') - on('rollRight'),
     boost: held.has('boost') || pad.boost,
     drift: held.has('drift') || pad.drift,
+    combo: held.has('combo'),
     jump: held.has('jump') || pad.jump,
     ...(pad.active ? { pitch: pad.pitch } : {}),
   };
@@ -42,7 +43,7 @@ export function attachControls(stage: HTMLElement, sink: DriveSink, start: Bindi
   const pressed = new Set<string>();
   const look = new Look();
   let enabled = false;
-  let byKey = new Map<string, Action>();
+  let byKey = new Map<string, Action[]>();
   let pad: PadState = { throttle: 0, steer: 0, pitch: 0, active: false, boost: false, drift: false, jump: false };
   const send = () => {
     if (enabled) sink.input(toDrive(held, pad));
@@ -54,7 +55,8 @@ export function attachControls(stage: HTMLElement, sink: DriveSink, start: Bindi
     if (enabled) send();
   };
   const setBindings = (b: Bindings) => {
-    byKey = new Map(ACTION_NAMES.flatMap(a => b[a].map(k => [k, a] as const)));
+    byKey = new Map();
+    for (const a of ACTION_NAMES) for (const k of b[a]) byKey.set(k, [...(byKey.get(k) ?? []), a]);
     clear();
   };
   setBindings(start);
@@ -65,25 +67,28 @@ export function attachControls(stage: HTMLElement, sink: DriveSink, start: Bindi
   });
 
   const press = (code: string): boolean => {
-    const a = byKey.get(code);
-    if (!a) return false;
+    const actions = byKey.get(code);
+    if (!actions) return false;
     if (pressed.has(code)) return true;
     pressed.add(code);
-    if (a === 'reset') sink.reset();
-    else if (a === 'look') look.press();
-    held.add(a);
+    for (const a of actions) {
+      if (a === 'reset') sink.reset();
+      else if (a === 'look') look.press();
+      held.add(a);
+    }
     send();
     return true;
   };
   const release = (code: string) => {
     if (!pressed.delete(code)) return;
-    const a = byKey.get(code);
-    if (!a || [...pressed].some(k => byKey.get(k) === a)) return;
-    if (a === 'look') {
-      look.release();
-      sink.look(look.orbit);
+    for (const a of byKey.get(code) ?? []) {
+      if ([...pressed].some(k => byKey.get(k)?.includes(a))) continue;
+      if (a === 'look') {
+        look.release();
+        sink.look(look.orbit);
+      }
+      held.delete(a);
     }
-    held.delete(a);
     send();
   };
   const down = (e: KeyboardEvent) => {

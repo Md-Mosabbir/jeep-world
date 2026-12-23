@@ -57,7 +57,9 @@ import { DayCycle, type TimeName } from "./daycycle";
 import { Dust } from "./dust";
 import { Fireflies } from "./fireflies";
 import { Grass, grassFieldFade } from "./grass";
+import { Gates } from "./gates";
 import { JeepModel } from "./jeep";
+import { OtherJeeps } from "./other-jeeps";
 import { PALETTE, linear } from "./palette";
 import {
   JOB_COLORS,
@@ -247,6 +249,16 @@ export interface Demo {
   setAutopilot(on: boolean): void;
   /** Turns the chase camera round the jeep; zeros put it behind. */
   setLook(o: Orbit): void;
+  /** The land, for maps and for planning races. */
+  readonly world: World;
+  /** Paints the player's jeep. */
+  setPaint(hex: string): void;
+  /** Friends' jeeps. */
+  readonly others: OtherJeeps;
+  /** The race's next checkpoints. */
+  readonly gates: Gates;
+  /** Puts the jeep down anywhere, with the land there built at once. */
+  teleport(x: number, z: number, heading: number): void;
   /** Puts the jeep back on the road, level with where it is. */
   backToRoad(): void;
   readonly autopilot: boolean;
@@ -552,6 +564,8 @@ export async function createDemo(
   );
   const jeep = new JeepModel(await jeepData, shading);
   scene.add(jeep.root);
+  const others = new OtherJeeps(scene, await jeepData, shading);
+  const gates = new Gates(scene, world);
   const boost = new Boost(scene as unknown as Group);
   const _boostTarget = new Vector3();
 
@@ -662,6 +676,8 @@ export async function createDemo(
 
   // --- Frame state, advanced once per batch ---------------------------------
   let lastT = Number.NaN;
+  /** How long the last frame took (s). */
+  let frameDt = 0;
   /** Set while the page is paused: each stepped frame then moves the world by one 60 Hz frame. */
   let held = false;
   const _jeepScreen = new Vector3();
@@ -672,6 +688,7 @@ export async function createDemo(
         ? 0
         : Math.min(0.1, Math.max(0, t - lastT));
     lastT = t;
+    frameDt = dt;
     vehicle.airControl = !autopilot;
     vehicle.update(
       dt,
@@ -733,6 +750,8 @@ export async function createDemo(
       lc.b * sun.intensity + hc.b * hemi.intensity,
     );
     jeep.sync(vehicle);
+    others.update(camera.position, jeep.lightTint);
+    gates.update(t);
     // Wheel samples every frame (his VisualVehicle update); the picture is redrawn by the job.
     for (let i = 0; i < WHEELS.length; i++) {
       const [wx, wz] = vehicle.toWorld(WHEELS[i]![0], WHEELS[i]![1]);
@@ -904,7 +923,8 @@ export async function createDemo(
       props.flush();
     }),
     grass: new CpuLayer(() => {
-      grass.layout(3);
+      // More at a time when frames are long anyway, so a slow machine catches up too.
+      grass.layout(Infinity, Math.min(8, Math.max(3, frameDt * 150)));
       grass.flush();
     }),
     dust: new CpuLayer((t) => {
@@ -1307,6 +1327,23 @@ export async function createDemo(
       orbit.yaw = o.yaw;
       orbit.pitch = o.pitch;
     },
+    world,
+    setPaint: (hex) => jeep.setPaint(hex),
+    others,
+    gates,
+    teleport(x, z, heading) {
+      const far = Math.hypot(x - vehicle.x, z - vehicle.z) > 60;
+      vehicle.placeAt(x, z, heading);
+      if (far) {
+        field.focus(x, z);
+        field.build(Infinity);
+        // The grass close by too; the rest follows over the next frames.
+        grass.focusOn(x, z);
+        grass.layout(Infinity, 160);
+        grass.flush();
+      }
+      placeCamera(0);
+    },
     backToRoad() {
       vehicle.placeOnRoad(vehicle.z);
     },
@@ -1359,7 +1396,6 @@ export async function createDemo(
       const n = Math.max(1, Math.min(64, Math.round(times)));
       loads[job] = n;
       if (job === "terrain") field.extraBuilds = n - 1;
-      if (job === "grass") grass.extraPasses = n - 1;
     },
     get loads() {
       return loads;
@@ -1427,6 +1463,8 @@ export async function createDemo(
       lightnings.dispose();
       water.dispose();
       jeep.dispose();
+      others.dispose();
+      gates.dispose();
       boost.dispose();
       vehicle.dispose();
       sky.dispose();

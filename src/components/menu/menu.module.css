@@ -37,3 +37,8 @@
 .binds { display: flex; gap: 6px; flex: none; }
 .overlay button.add { padding: 8px 12px; font-size: 14px; background: #444; }
 .row { display: flex; flex-wrap: wrap; gap: 10px; }
+.panel h3 { margin: 18px 0 8px; font-size: 17px; }
+.panel form { margin-bottom: 4px; }
+.overlay input { background: #111; border: 1px solid #5a5a5a; min-width: 0; }
+.overlay input::placeholder { color: #a5a5a5; }
+.wide { width: min(100%, 760px); }

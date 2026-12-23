@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Group, InstancedMesh, Matrix4, Mesh, Vector3 } from 'three/webgpu';
 import { JeepModel } from '../../src/game/scene/jeep';
-import { WHEEL, jeepBody } from '../../src/game/scene/jeepbody';
-import { WHEEL_REST_Y } from '../../src/game/vehicle';
+import { WHEEL, jeepBody, paintBody } from '../../src/game/scene/jeepbody';
+import { SUSPENSION_REST, WHEEL_REST_Y } from '../../src/game/vehicle';
 
 const bin = readFileSync(new URL('../../src/game/scene/assets/jeep.bin', import.meta.url));
 const data = () => bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLength);
@@ -16,9 +16,23 @@ const data = () => bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLen
 const BUDGET = 12000;
 
 const pose = (extra: Record<string, unknown> = {}) =>
-  ({ x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0, steerAngle: 0, wheelSpin: 0, ...extra }) as never;
+  ({ x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0, quaternion: [0, 0, 0, 1], suspension: [SUSPENSION_REST, SUSPENSION_REST, SUSPENSION_REST, SUSPENSION_REST], steerAngle: 0, wheelSpin: 0, ...extra }) as never;
 
 describe('jeep model', () => {
+  it('repaints only the paint', () => {
+    const g = jeepBody(null);
+    const c = g.getAttribute('color');
+    const before = Float32Array.from(c.array);
+    const painted = new Set((g.userData.painted as number[]).filter((_, i) => i % 2 === 0));
+    expect(painted.size).toBeGreaterThan(100);
+    expect(painted.size).toBeLessThan(c.count);
+    paintBody(g, '#2478d4');
+    for (let i = 0; i < c.count; i++) {
+      const same = c.getX(i) === before[i * 4] && c.getZ(i) === before[i * 4 + 2];
+      expect(same).toBe(!painted.has(i));
+    }
+  });
+
   it('keeps Md\'s four wheels, adds guards and suspension, and stays in budget', () => {
     const j = new JeepModel(data());
     expect(j.fromFile).toBe(true);

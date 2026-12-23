@@ -66,12 +66,13 @@ import {
   texture,
   uniform,
   varying,
+  varyingProperty,
   vec2,
   vec3,
   vertexIndex,
 } from "three/tsl";
 import { defaultMaterial, type ShadingContext, type Wind } from "./foliage";
-import { hash2, type World } from "./terrain";
+import { hash2, isGrassy, type World } from "./terrain";
 import { frost, leafAutumn } from "./snow";
 
 /** His Terrain.js grass colour, and the dirt end of his terrain gradient. */
@@ -88,6 +89,7 @@ export const GRASS_MAP = 320;
 export const GRASS_CELL = 0.5;
 const MAP = GRASS_MAP;
 const CELL = GRASS_CELL;
+const HALF = MAP / 2;
 const SPAN = MAP * CELL;
 /**
  * How far the filtered key may sit from the cell's key and still count as
@@ -95,6 +97,8 @@ const SPAN = MAP * CELL;
  * the height by w times the gap, so 0.01 keeps any lift under a few cm per m.
  */
 export const GRASS_KEY_TOLERANCE = 0.01;
+/** The key of a cell that isn't baked. It matches no square. */
+const NONE = DataUtils.toHalfFloat(255);
 /** Cells baked per unit of `layout(count)`. */
 const BATCH = 256;
 
@@ -181,15 +185,22 @@ export class Grass {
   private readonly map: DataTexture;
   /** Half floats: R = whole metres of height, G = grass, B = rest of the height, A = key. */
   readonly data: Uint16Array;
+  /** The blades' colour on each cell, and their height (half of what the ground says) in alpha. */
+  private readonly looks = new Uint8Array(MAP * MAP * 4);
+  private readonly lookMap: DataTexture;
   /** World cell each map texel holds, or NaN. */
   private readonly heldX = new Float64Array(MAP * MAP).fill(Number.NaN);
   private readonly heldZ = new Float64Array(MAP * MAP).fill(Number.NaN);
+  /**
+   * What grows, measured on blocks of 2 x 2 cells: the slope takes four
+   * heights, so asking for it once per block makes the bake several times cheaper.
+   */
+  private readonly blockX = new Float64Array(HALF * HALF).fill(Number.NaN);
+  private readonly blockZ = new Float64Array(HALF * HALF).fill(Number.NaN);
+  private readonly blockGrass = new Uint8Array(HALF * HALF);
+  private readonly blockLook = new Uint8Array(HALF * HALF * 4);
   /** Cells waiting to be baked, as world cell coordinates. */
   private queue: [number, number][] = [];
-  /** Heavy-job setting: how many extra times each cell is measured. */
-  extraPasses = 0;
-  /** Keeps the extra passes from being optimised away. */
-  sink = 0;
   private wx0 = Number.NaN;
   private wz0 = Number.NaN;
   private uploadPending = false;
@@ -214,9 +225,13 @@ export class Grass {
     this.map.magFilter = LinearFilter;
     this.map.generateMipmaps = false;
     // Key 255 matches nothing, so nothing shows before the first bake.
-    const none = DataUtils.toHalfFloat(255);
-    for (let i = 0; i < MAP * MAP; i++) this.data[i * 4 + 3] = none;
+    for (let i = 0; i < MAP * MAP; i++) this.data[i * 4 + 3] = NONE;
     this.map.needsUpdate = true;
+
+    this.lookMap = new DataTexture(this.looks, MAP, MAP);
+    this.lookMap.wrapS = RepeatWrapping;
+    this.lookMap.wrapT = RepeatWrapping;
+    this.lookMap.needsUpdate = true;
 
     this.near = this.field(size, opts.subdivisions, opts, size);
     group.add(this.near);
@@ -281,11 +296,12 @@ export class Grass {
     const vertexLoopIndex = varying(vertexIndex.toFloat().mod(3));
     const tipness = varying(step(vertexLoopIndex, 0.5));
     const grassAmount = varying(float(0));
+    const bladeColor = varyingProperty("vec3", "vBladeColor");
 
     const mat = defaultMaterial(opts.shading, {
       // Ours: straw-coloured in autumn, white under snow (both from the seasons job).
       colorNode: mix(
-        mix(color(BRUNO_GRASS), color("#c99a3a"), leafAutumn.mul(0.55)),
+        mix(bladeColor, color("#c99a3a"), leafAutumn.mul(0.55)),
         vec3(0.9, 0.93, 0.98),
         frost.mul(0.9),
       ) as unknown as Node<"vec3">,
@@ -297,6 +313,7 @@ export class Grass {
     });
 
     const map = this.map;
+    const lookMap = this.lookMap;
     const center = this.center;
     const viewFwd = this.viewFwd;
     const viewTan = this.viewTan;
@@ -359,6 +376,8 @@ export class Grass {
         .mul(valid)
         .mul(fade)
         .toVar();
+      const looks = texture(lookMap, xz.div(SPAN)).toVar();
+      bladeColor.assign(looks.rgb);
       // His terrainNode: the grass lies down where the wheels went.
       if (opts.tracks) grass.mulAssign(opts.tracks(xz).oneMinus());
       grassAmount.assign(grass);
@@ -378,6 +397,7 @@ export class Grass {
         )
         .mul(heightVariation)
         .mul(grass)
+        .mul(looks.a.mul(2))
         .toVar();
 
       // Shape (his): tip (0, 1), left (1, 0), right (-1, 0), picked by vertex index.
@@ -468,7 +488,10 @@ export class Grass {
       Number.isNaN(this.wx0) ||
       Math.abs(x0 - this.wx0) >= w ||
       Math.abs(z0 - this.wz0) >= w;
-    if (fresh) this.queue = [];
+    if (fresh) {
+      this.queue = [];
+      this.forgetOutside(x0, z0, w);
+    }
     let added = false;
     for (let j = z0; j < z0 + w; j++) {
       // Only the strips that entered the window need a look.
@@ -499,53 +522,76 @@ export class Grass {
     );
   }
 
+  /**
+   * After a jump, drops every baked cell outside the new window. Keys repeat
+   * every 640 m, so an old cell could pass for a new one and hang in the sky.
+   */
+  private forgetOutside(x0: number, z0: number, w: number): void {
+    for (let t = 0; t < MAP * MAP; t++) {
+      const i = this.heldX[t]!;
+      const j = this.heldZ[t]!;
+      if (Number.isNaN(i) || (i >= x0 && i < x0 + w && j >= z0 && j < z0 + w)) continue;
+      this.heldX[t] = this.heldZ[t] = Number.NaN;
+      this.data[t * 4 + 3] = NONE;
+    }
+    this.uploadPending = true;
+  }
+
   /** Batches of ground cells waiting to be baked. */
   get pending(): number {
     return Math.ceil(this.queue.length / BATCH);
   }
 
-  /** The "grass" job: bakes up to `count` batches of ground cells, nearest first. */
-  layout(count: number): number {
-    const take = this.queue.splice(
-      0,
-      count === Infinity ? this.queue.length : count * BATCH,
-    );
+  /** The block a cell is in, measured now if it isn't yet. */
+  private block(i: number, j: number): number {
+    const bi = i >> 1;
+    const bj = j >> 1;
+    const b = (wrap(j) >> 1) * HALF + (wrap(i) >> 1);
+    if (this.blockX[b] === bi && this.blockZ[b] === bj) return b;
+    const x = (bi * 2 + 1) * CELL;
+    const z = (bj * 2 + 1) * CELL;
     const w = this.world;
+    this.blockGrass[b] = isGrassy(w.ground(x, z, w.normalY(x, z, 0.8))) ? 1 : 0;
+    const look = w.grass(x, z);
+    for (let c = 0; c < 3; c++) this.blockLook[b * 4 + c] = look.colour[c]! * 255;
+    this.blockLook[b * 4 + 3] = look.height * 127.5;
+    this.blockX[b] = bi;
+    this.blockZ[b] = bj;
+    return b;
+  }
+
+  /** The "grass" job: bakes up to `count` batches of ground cells, nearest first, for at most about `ms`. */
+  layout(count: number, ms = Infinity): number {
+    const most = Math.min(this.queue.length, count * BATCH);
+    const end = performance.now() + ms;
     const d = this.data;
-    for (const [i, j] of take) {
+    let n = 0;
+    for (; n < most; n++) {
+      if (n % 32 === 31 && performance.now() > end) break;
+      const [i, j] = this.queue[n]!;
       const t = wrap(j) * MAP + wrap(i);
       if (this.heldX[t] === i && this.heldZ[t] === j) continue;
-      const x = (i + 0.5) * CELL;
-      const z = (j + 0.5) * CELL;
-      const kind = w.ground(x, z, w.normalY(x, z, 0.8));
-      const h = w.height(x, z);
+      const b = this.block(i, j);
+      const h = this.world.height((i + 0.5) * CELL, (j + 0.5) * CELL);
       const whole = Math.floor(h);
       d[t * 4] = DataUtils.toHalfFloat(whole);
-      d[t * 4 + 1] = DataUtils.toHalfFloat(
-        kind === "grass" || kind === "dry" ? 1 : 0,
-      );
+      d[t * 4 + 1] = DataUtils.toHalfFloat(this.blockGrass[b]!);
       d[t * 4 + 2] = DataUtils.toHalfFloat(h - whole);
       d[t * 4 + 3] = DataUtils.toHalfFloat(grassKey(i, j));
+      for (let c = 0; c < 4; c++) this.looks[t * 4 + c] = this.blockLook[b * 4 + c]!;
       this.heldX[t] = i;
       this.heldZ[t] = j;
     }
-    // Heavy-job setting: measure the same cells again, extraPasses more times.
-    // The same real code runs; the copies are thrown away.
-    for (let k = 0; k < this.extraPasses; k++) {
-      for (const [i, j] of take) {
-        const x = (i + 0.5) * CELL;
-        const z = (j + 0.5) * CELL;
-        this.sink += w.height(x, z) + w.normalY(x, z, 0.8);
-      }
-    }
-    if (take.length > 0) this.uploadPending = true;
-    return Math.ceil(take.length / BATCH);
+    this.queue.splice(0, n);
+    if (n > 0) this.uploadPending = true;
+    return Math.ceil(n / BATCH);
   }
 
   /** Uploads the ground map if any cell changed. */
   flush(): void {
     if (!this.uploadPending) return;
     this.map.needsUpdate = true;
+    this.lookMap.needsUpdate = true;
     this.uploadPending = false;
   }
 
@@ -557,5 +603,6 @@ export class Grass {
       (m.material as { dispose(): void }).dispose();
     }
     this.map.dispose();
+    this.lookMap.dispose();
   }
 }

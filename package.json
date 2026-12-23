@@ -10,7 +10,8 @@
     "start": "next start",
     "test": "vitest run",
     "typecheck": "next typegen && tsc --noEmit",
-    "check": "npm run typecheck && npm test && npm run build"
+    "check": "npm run typecheck && npm test && npm run build",
+    "peer": "peerjs --port 9000 --host 0.0.0.0"
   },
   "license": "MIT",
   "dependencies": {

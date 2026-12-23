@@ -51,3 +51,6 @@ export function linear(hex: number): [number, number, number] {
 export function mixRgb(a: readonly number[], b: readonly number[], t: number): [number, number, number] {
   return [a[0]! + (b[0]! - a[0]!) * t, a[1]! + (b[1]! - a[1]!) * t, a[2]! + (b[2]! - a[2]!) * t];
 }
+
+/** One channel, linear 0..1 to what a canvas wants, 0..1. */
+export const linearToSrgb = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);

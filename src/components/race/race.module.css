@@ -1,0 +1,29 @@
+.picker { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 16px; }
+.map { position: relative; flex: 1 1 360px; height: min(420px, 52vh); border-radius: 8px; overflow: hidden; }
+.map canvas { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+.zoom { position: absolute; right: 8px; top: 8px; display: grid; gap: 6px; }
+.zoom button { width: 38px; height: 38px; padding: 0; text-align: center; }
+.side { flex: 1 1 170px; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.side strong { margin-top: auto; }
+.switch { display: flex; gap: 6px; }
+.side .switch button { min-width: 0; flex: 1; }
+
+.count { position: absolute; inset: 42% 0 auto; z-index: 4; text-align: center; color: #fff; font: 700 clamp(80px, 18vh, 160px)/1 var(--sans);
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.55); pointer-events: none; }
+.way { position: absolute; top: 84px; left: 50%; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 14px;
+  padding: 8px 18px 8px 14px; border-radius: 8px; background: rgba(29, 29, 29, 0.72); color: #fff; pointer-events: none; font-variant-numeric: tabular-nums; }
+.way svg { width: 40px; height: 40px; fill: #ff9a3c; flex: none; }
+.way div { display: grid; font-size: 14px; white-space: nowrap; }
+.way div span:first-child { font-weight: 600; font-size: 17px; }
+.results { position: absolute; top: 84px; left: 50%; transform: translateX(-50%); z-index: 4; width: min(360px, calc(100% - 32px)); padding: 18px 20px;
+  border-radius: 10px; background: rgba(29, 29, 29, 0.92); color: #fff; font-size: 16px; }
+.results h2 { margin: 0 0 8px; font-size: 26px; }
+.results ol { list-style: none; margin: 0 0 14px; padding: 0; font-variant-numeric: tabular-nums; }
+.results li { display: flex; justify-content: space-between; padding: 5px 0; }
+.results li[data-me='true'] { color: #ffc14d; font-weight: 600; }
+.results > div { display: flex; gap: 10px; }
+.results button { padding: 11px 16px; border: 0; border-radius: 8px; background: #444; color: #fff; font: 600 15px/1.2 var(--sans); cursor: pointer; }
+.results button:first-child { background: var(--brand); color: #1d1d1d; }
+.results button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.notice { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 6; margin: 0; padding: 9px 16px; border-radius: 8px;
+  background: #1d1d1d; color: #fff; font-size: 15px; pointer-events: none; }

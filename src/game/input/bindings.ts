@@ -8,6 +8,7 @@ export const ACTIONS = {
   drift: { label: 'Drift, or roll with steering in the air', keys: ['Space'] },
   rollLeft: { label: 'Roll left', keys: ['KeyQ'] },
   rollRight: { label: 'Roll right', keys: ['KeyE'] },
+  combo: { label: 'Secondary rotation: hold with steer left or right in the air', keys: ['ShiftLeft', 'ShiftRight'] },
   jump: { label: 'Jump', keys: ['KeyC'] },
   reset: { label: 'Back to the road', keys: ['KeyP'] },
   look: { label: 'Look around (hold and move the mouse, press to reset)', keys: ['Mouse1'] },
@@ -29,11 +30,18 @@ export function defaultBindings(): Bindings {
 /** The most keys one action can have. */
 export const MAX_KEYS = 3;
 
-/** Gives `key` to one action, taking it from any other. With `add`, the action keeps the keys it had. */
+/**
+ * Actions that only change what others do, so they may share a key with one:
+ * Shift boosts, and with A or D in the air it also rolls.
+ */
+const SHARES: readonly Action[] = ['combo'];
+
+/** Gives `key` to one action, taking it from any other that can't share it. With `add`, the action keeps the keys it had. */
 export function rebind(b: Bindings, action: Action, key: string, add = false): Bindings {
   if (RESERVED.includes(key)) return b;
   const next = { ...b };
-  for (const a of ACTION_NAMES) next[a] = next[a].filter(k => k !== key);
+  for (const a of ACTION_NAMES)
+    if (a === action || SHARES.includes(a) === SHARES.includes(action)) next[a] = next[a].filter(k => k !== key);
   next[action] = add ? [...next[action], key].slice(-MAX_KEYS) : [key];
   return next;
 }

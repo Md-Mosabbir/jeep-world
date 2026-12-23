@@ -152,7 +152,7 @@ describe('in the air', () => {
   });
 
   it('turns all the way over on every axis, with no limit', () => {
-    for (const input of [{ roll: 1 }, { roll: -1 }, { throttle: 1 }, { throttle: -1 }, { steer: 1 }, { drift: true, steer: 1 }]) {
+    for (const input of [{ roll: 1 }, { roll: -1 }, { throttle: 1 }, { throttle: -1 }, { steer: 1 }, { drift: true, steer: 1 }, { combo: true, boost: true, steer: -1 }]) {
       const v = up(100);
       run(v, 2.5, input);
       expect(v.airborne).toBe(true);

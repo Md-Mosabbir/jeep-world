@@ -40,6 +40,7 @@ import {
   WHEEL_SCALE,
   coilover,
   jeepBody,
+  paintBody,
   mirroredGuard,
   suspensionArm,
   wheelGuard,
@@ -141,6 +142,17 @@ function fallbackParts(): Part[] {
   ];
 }
 
+/** What the model needs to stand like a vehicle: a real one, or a friend's from the network. */
+export interface JeepPose {
+  x: number;
+  y: number;
+  z: number;
+  quaternion: readonly [number, number, number, number];
+  steerAngle: number;
+  wheelSpin: number;
+  suspension: ArrayLike<number>;
+}
+
 export class JeepModel {
   readonly root = new Group();
   /** The model's own frame (nose along +x), turned to face +z. */
@@ -162,6 +174,7 @@ export class JeepModel {
   private readonly arms: InstancedMesh;
   private readonly material: MeshLambertNodeMaterial;
   private readonly geos: BufferGeometry[] = [];
+  private readonly painted: BufferGeometry;
   readonly fromFile: boolean;
   /** Triangles in the whole car, for the cost check. */
   readonly triangles: number;
@@ -171,6 +184,13 @@ export class JeepModel {
    * setLightTint(); 1,1,1 leaves the colours alone.
    */
   private readonly tint = uniform(new Vector3(1, 1, 1)).setGroup(renderGroup);
+  /** The tint in use, for other jeeps under the same light. */
+  get lightTint(): Vector3 {
+    return this.tint.value;
+  }
+  set lightTint(v: Vector3) {
+    this.tint.value.copy(v);
+  }
   /** Mud on the body, 0..1 (the "decals" job sets it). Only the paint's colour changes. */
   readonly dirt = uniform(0).setGroup(renderGroup);
   /** The jeep's height in the world, so the mud sits on the lower body. */
@@ -238,7 +258,7 @@ export class JeepModel {
       return mesh;
     };
     const spare = wheelParts[0]?.geo.clone() ?? null;
-    add(jeepBody(spare), this.body);
+    this.painted = add(jeepBody(spare), this.body).geometry;
     const guard = wheelGuard();
     const guardLeft = mirroredGuard();
     this.geos.push(guard, guardLeft);
@@ -301,25 +321,22 @@ export class JeepModel {
     this.tint.value.set(k(r), k(g), k(b));
   }
 
+  /** Repaints the body; trim, lamps and wheels keep their colours. */
+  setPaint(hex: string): void {
+    paintBody(this.painted, hex);
+  }
+
   /** Copies the vehicle's pose onto the model. */
-  sync(v: Vehicle): void {
+  sync(v: JeepPose): void {
     this.root.position.set(v.x, v.y, v.z);
     this.base.value = v.y;
-    if (v.quaternion) {
-      // The model's root frame is the vehicle's frame, so its turn copies straight over.
-      this.root.quaternion.set(...v.quaternion);
-    } else {
-      this.root.rotation.set(0, 0, 0);
-      this.root.rotation.order = "YXZ";
-      this.root.rotation.y = v.heading;
-      this.root.rotation.x = -v.pitch;
-      this.root.rotation.z = -v.roll;
-    }
+    // The model's root frame is the vehicle's frame, so its turn copies straight over.
+    this.root.quaternion.set(...v.quaternion);
     for (const w of this.wheels) {
       w.holder.rotation.y = w.front ? v.steerAngle : 0;
       w.mesh.rotation.z = -v.wheelSpin;
     }
-    if (v.suspension) this.placeSuspension(v.suspension);
+    this.placeSuspension(v.suspension);
   }
 
   /**

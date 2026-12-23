@@ -59,6 +59,8 @@ export interface StartOptions {
   /** Keep WebGPU even when it is a software one or very slow (?renderer=webgpu, for testing). */
   keepWebGPU?: boolean;
   demo?: Partial<DemoOptions>;
+  /** Called after every frame. */
+  onFrame?: () => void;
 }
 
 interface GpuDeviceLike extends EventTarget {
@@ -129,6 +131,7 @@ export async function startScene(canvas: HTMLCanvasElement, opts: StartOptions):
     try {
       demo.advance();
       kit.tick();
+      opts.onFrame?.();
       failures = 0;
     } catch (err) {
       if (failures++ === 0) console.warn('[game] frame failed', err);

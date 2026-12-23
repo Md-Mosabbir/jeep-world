@@ -7,7 +7,7 @@
  * Coordinates: metres, y up. The road runs along +z forever, weaving in x.
  */
 
-import { SPECS, strongest, weigh, type Biome, type Weights } from '../world/biomes';
+import { SPECS, strongest, weigh, type Biome, type Weights, mixGrass } from '../world/biomes';
 import { CAVE, PAD_REACH, ROOF, Sites, caveCoords, caveCut, caveFloor, type Cave } from '../world/sites';
 import { hash2 } from './hash';
 
@@ -112,6 +112,9 @@ export const ROAD_HALF_WIDTH = 3.2;
 export const ROAD_BLEND = 11;
 
 export type Ground = 'grass' | 'dry' | 'dirt' | 'rock' | 'water' | 'sand' | 'snow' | 'clay' | 'moss' | 'cave';
+const BARE: readonly Ground[] = ['dirt', 'rock', 'water', 'cave'];
+/** Grass of some kind grows on all open ground, in every biome. */
+export const isGrassy = (g: Ground) => !BARE.includes(g);
 
 /** A round lake: centre, shore radius, surface height and depth at the centre. */
 export interface Lake {
@@ -395,6 +398,12 @@ export class World {
     if (land !== 'grass') return land;
     if (this.n2.noise(x / 150, z / 150) + this.n3.noise(x / 31, z / 31) * 0.25 > 0.35) return 'dry';
     return 'grass';
+  }
+
+  /** What the grass looks like here. */
+  grass(x: number, z: number): { colour: [number, number, number]; height: number } {
+    const n = this.n1.noise(x / 13 + 7, z / 13) + 0.5 * this.n2.noise(x / 4, z / 4);
+    return mixGrass(this.biomes(x, z), smooth(0, 0.55, n));
   }
 
   /** 0..1 mottling for the grass colour. */

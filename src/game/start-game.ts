@@ -11,6 +11,8 @@ import { isTouchScreen } from './input/touchpad';
 import { startScene } from './live';
 import type { AirView } from './scene/airscore';
 import { isQualityName } from './scene/quality';
+import type { World } from './scene/terrain';
+import { Session } from './session';
 import { startSound } from './sound';
 
 /** The numbers over the picture, read as often as wanted. */
@@ -30,6 +32,12 @@ export interface Game {
   setBindings(b: Bindings): void;
   /** The air-time score right now. */
   air: () => AirView;
+  /** Friends and races. */
+  session: Session;
+  /** The land, for the map. */
+  world: World;
+  /** Where the jeep is, and which way it points. */
+  where: () => { x: number; z: number; heading: number };
   stop(): void;
 }
 
@@ -55,6 +63,7 @@ export async function startGame(stage: HTMLElement, onFault: (why: string) => vo
   const renderer = params.get('renderer');
   const picked = params.get('quality');
 
+  let session: Session | null = null;
   const open = async (forceWebGL: boolean) => {
     const canvas = addCanvas(stage);
     try {
@@ -62,6 +71,7 @@ export async function startGame(stage: HTMLElement, onFault: (why: string) => vo
         quality: isQualityName(picked) ? picked : isTouchScreen() ? 'low' : 'medium',
         forceWebGL,
         keepWebGPU: renderer === 'webgpu',
+        onFrame: () => session?.frame(),
       });
       return { canvas, run };
     } catch (e) {
@@ -74,6 +84,7 @@ export async function startGame(stage: HTMLElement, onFault: (why: string) => vo
     throw e;
   });
   const { demo } = run;
+  const friends = (session = new Session(demo));
 
   const resize = new ResizeObserver(() => demo.resize(canvas.clientWidth, canvas.clientHeight));
   resize.observe(canvas);
@@ -85,11 +96,12 @@ export async function startGame(stage: HTMLElement, onFault: (why: string) => vo
   }, 500);
   const controls = attachControls(
     stage,
-    { input: i => demo.setInput(i), reset: () => demo.backToRoad(), look: o => demo.setLook(o) },
+    { input: i => friends.setInput(i), reset: () => friends.backToGate() || demo.backToRoad(), look: o => demo.setLook(o) },
     loadBindings(),
   );
   const stops = [
     () => controls.stop(),
+    () => friends.stop(),
     mountFullscreen(stage),
     startSound(demo),
     () => resize.disconnect(),
@@ -102,6 +114,9 @@ export async function startGame(stage: HTMLElement, onFault: (why: string) => vo
 
   const { vehicle } = demo;
   return {
+    session: friends,
+    world: demo.world,
+    where: () => ({ x: vehicle.x, z: vehicle.z, heading: vehicle.heading }),
     air: () => demo.air,
     readout: () => ({
       boost: vehicle.boost.level,
@@ -110,7 +125,7 @@ export async function startGame(stage: HTMLElement, onFault: (why: string) => vo
       kmh: Math.round(Math.abs(vehicle.speed) * 3.6),
     }),
     setPlaying(on) {
-      demo.setAutopilot(!on);
+      friends.setPlaying(on);
       controls.setEnabled(on);
       if (on) canvas.focus({ preventScroll: true });
     },

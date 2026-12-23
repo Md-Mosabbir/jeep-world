@@ -14,7 +14,7 @@ import {
 } from "three/webgpu";
 import { mixColour } from "../world/biomes";
 import { linear, mixRgb } from "./palette";
-import { LAKE_CELL, type Lake, type World } from "./terrain";
+import { LAKE_CELL, isGrassy, type Lake, type World } from "./terrain";
 
 export const CHUNK_SIZE = 64;
 
@@ -82,7 +82,8 @@ export function buildChunkGeometry(
   const pos = new Float32Array(n * n * 3);
   const nor = new Float32Array(n * n * 3);
   const col = new Float32Array(n * n * 3);
-  // How much grass grows here, 0..1 (his terrain data's green channel): the floor under the blades is in shade.
+  // How deep in shade the floor under the blades is, 0..1 (his terrain data's green channel). His shade
+  // leans purple, which suits the meadow's grass; paler lands get only a touch of it.
   const grs = new Float32Array(n * n);
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
@@ -140,7 +141,7 @@ export function buildChunkGeometry(
             ? mixRgb(mixColour(w, "rock"), mixColour(w, "rockDark"), layer)
             : mixColour(w, "floor");
       }
-      grs[k] = kind === "grass" || kind === "dry" ? 1 : 0;
+      grs[k] = isGrassy(kind) ? 0.22 + 0.78 * world.biomes(x, z).meadow : 0;
       col[k * 3] = c[0];
       col[k * 3 + 1] = c[1];
       col[k * 3 + 2] = c[2];

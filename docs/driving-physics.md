@@ -1,6 +1,6 @@
 # Driving physics: reference and targets
 
-Plan: replace the hand-written body in `src/game/scene/vehicle.ts` with Rapier (`@dimforge/rapier3d-compat`), using the raycast vehicle in [game_port](https://github.com/Md-Mosabbir/game_port) (`lib/rapier-raycast-vehicle.ts`) as the starting point.
+The jeep (`src/game/vehicle`) is a Rapier body (`@dimforge/rapier3d-compat`) on its raycast vehicle for the suspension, with our own tyre forces.
 
 The numbers come from [RocketSim](https://github.com/ZealanL/RocketSim) and [RLUtilities](https://github.com/samuelpmish/RLUtilities), community reverse-engineering of Rocket League, not official values. 1 uu = 1 cm.
 
@@ -12,6 +12,6 @@ The numbers come from [RocketSim](https://github.com/ZealanL/RocketSim) and [RLU
 | Air pitch, yaw, roll | 12.5, 9.1, 38 rad/s² | Same, both roll directions |
 | Air damping | 2.9, 1.9, 4.8 per second; pitch and yaw damping fade with input | Same |
 | Top spin | 5.5 rad/s | Same, tune by feel |
-| Boost use | 33% of the tank per second | Same |
+| Boost use | 33% of the tank per second | Same in the air, 2.2x that in a race; free on the ground |
 | Boost refill | None in the normal game | Over time; faster in the air and while spinning |
 | Physics step | 120 Hz | 120 Hz |
