@@ -35,7 +35,7 @@ npm run dev
 
 All but I, M, F and Esc can be changed under Controls, to other keys or mouse buttons.
 
-Touch screens get a stick and buttons. Pick Low, Medium or High under Graphics in the menu. `?renderer=webgl` or `?quality=low` (or `medium`, `high`) in the address forces a setting.
+Touch screens get a stick to drive with, buttons for boost, drift, jump, dance and rotating in the air, and one to go back to the road. Drag on the right half to look around, and tap there to look ahead again. Pick Low, Medium or High under Graphics in the menu. `?renderer=webgl` or `?quality=low` (or `medium`, `high`) in the address forces a setting.
 
 ## Out in the world
 

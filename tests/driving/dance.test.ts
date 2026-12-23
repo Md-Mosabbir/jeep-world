@@ -90,7 +90,7 @@ describe('dancing', () => {
   });
 
   it('on a touch screen the stick leans while Dance is held, and does not drive', () => {
-    const d = toDrive(new Set(), { ...pad, dance: true, active: true, pitch: 0.9, throttle: 0.9, steer: -1 });
+    const d = toDrive(new Set(), { ...pad, dance: true, active: true, roll: 0, pitch: 0.9, throttle: 0.9, steer: -1 });
     expect(d).toMatchObject({ throttle: 0, steer: 0, dance: { forward: true, back: false, left: false, right: true } });
   });
 });

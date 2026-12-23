@@ -52,6 +52,7 @@ export function ControlsPanel({ bindings, onChange, onBack }: Props) {
   return (
     <section className={styles.panel} aria-labelledby="controls-title">
       <h2 id="controls-title">Controls</h2>
+      <p className={styles.touch}>On a touch screen: drag on the left to drive, or to tilt and turn in the air. The two round arrows rotate the jeep in the air. Drag on the right to look around, tap there to look ahead. The road button by the menu puts you back on the road.</p>
       <p>Pick an action, then press a key or a mouse button. Esc cancels. + adds another. Your choices are saved in this browser.</p>
       <ul className={styles.keys}>
         {ACTION_NAMES.map(a => (

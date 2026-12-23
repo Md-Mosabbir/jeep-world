@@ -74,7 +74,7 @@ describe('air control', () => {
   });
 });
 
-const NO_PAD = { throttle: 0, steer: 0, pitch: 0, active: false, boost: false, drift: false, jump: false, dance: false };
+const NO_PAD = { throttle: 0, steer: 0, pitch: 0, active: false, roll: 0, boost: false, drift: false, jump: false, dance: false };
 
 describe('looking around', () => {
   it('turns while held, stays there, and one press puts it back', () => {
@@ -111,6 +111,8 @@ describe('key bindings', () => {
     expect(b.combo).toEqual(b.boost);
     expect(rebind(b, 'combo', 'KeyX').boost).toEqual(['ShiftLeft', 'ShiftRight']);
     expect(rebind(b, 'boost', 'KeyX').combo).toEqual(['ShiftLeft', 'ShiftRight']);
+    expect(toDrive(new Set(), { ...NO_PAD, roll: 1 }).roll).toBe(1);
+    expect(toDrive(new Set(['rollLeft']), { ...NO_PAD, roll: 1 }).roll).toBe(1);
     expect(toDrive(new Set(['boost', 'combo', 'left']), NO_PAD)).toMatchObject({ boost: true, combo: true, steer: 1 });
   });
 

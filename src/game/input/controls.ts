@@ -2,7 +2,7 @@
 import type { DriveInput } from '../vehicle';
 import { ACTION_NAMES, mouseCode, type Action, type Bindings } from './bindings';
 import { Look, type Orbit } from './look';
-import { isTouchScreen, mountTouchPad, type PadState } from './touchpad';
+import { isTouchScreen, mountTouchPad, restingPad, type PadState } from './touchpad';
 
 export interface DriveSink {
   input(i: DriveInput): void;
@@ -28,7 +28,7 @@ export function toDrive(held: ReadonlySet<Action>, stick: PadState): DriveInput 
     throttle: clamp(on('forward') - on('back') + pad.throttle),
     // Heading grows to the left, so left is +1.
     steer: clamp(on('left') - on('right') + pad.steer),
-    roll: on('rollLeft') - on('rollRight'),
+    roll: clamp(on('rollLeft') - on('rollRight') + pad.roll),
     boost: held.has('boost') || pad.boost,
     drift: held.has('drift') || pad.drift,
     combo: held.has('combo'),
@@ -53,7 +53,7 @@ export function attachControls(stage: HTMLElement, sink: DriveSink, start: Bindi
   const look = new Look();
   let enabled = false;
   let byKey = new Map<string, Action[]>();
-  let pad: PadState = { throttle: 0, steer: 0, pitch: 0, active: false, boost: false, drift: false, jump: false, dance: false };
+  let pad = restingPad();
   const send = () => {
     if (enabled) sink.input(toDrive(held, pad));
   };
@@ -70,9 +70,21 @@ export function attachControls(stage: HTMLElement, sink: DriveSink, start: Bindi
   };
   setBindings(start);
 
-  const touchpad = mountTouchPad(stage, p => {
-    pad = p;
-    send();
+  const touchpad = mountTouchPad(stage, {
+    change(p) {
+      pad = p;
+      send();
+    },
+    lookStart: () => look.press(),
+    lookMove(dx, dy) {
+      look.move(dx, dy);
+      sink.look(look.orbit);
+    },
+    lookEnd() {
+      look.release();
+      sink.look(look.orbit);
+    },
+    reset: () => sink.reset(),
   });
 
   const press = (code: string): boolean => {

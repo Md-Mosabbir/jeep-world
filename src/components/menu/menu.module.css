@@ -46,3 +46,12 @@
 .overlay .choices button { background: #444; }
 .overlay .choices button[aria-pressed='true'] { background: #444; box-shadow: inset 0 0 0 3px var(--brand); }
 .choices span { display: block; margin-top: 4px; font-size: 14px; font-weight: 400; }
+/* A phone on its side: two columns, so nothing is below the edge. */
+@media (max-height: 480px) {
+  .overlay { padding: 16px clamp(20px, 6vw, 88px); }
+  .home { grid-template-columns: 1fr 1fr; width: min(100%, 460px); }
+  .home h1, .home .main { grid-column: 1 / -1; }
+  .home h1 { font-size: 40px; margin: 0; }
+}
+.touch { display: none; }
+@media (pointer: coarse) { .touch { display: block; } }

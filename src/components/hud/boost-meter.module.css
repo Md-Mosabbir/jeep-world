@@ -27,5 +27,10 @@
 .meter[data-state='fast'] { --colour: #5bd1c4; }
 .meter strong { font-size: 34px; line-height: 1; }
 .meter span { font-size: 13px; }
-:global(body.has-touchpad) .meter { right: 50%; bottom: 12px; width: 92px; transform: translateX(50%); }
-:global(body.has-touchpad) .meter strong { font-size: 24px; }
+/* On touch screens the thumbs need the bottom, so it sits under the menu button, or beside it on a phone held sideways. */
+:global(body.has-touchpad) .meter { inset: 120px auto auto 16px; width: 84px; }
+:global(body.has-touchpad) .meter strong { font-size: 22px; }
+:global(body.has-touchpad) .meter span { font-size: 11px; }
+@media (max-height: 480px) {
+  :global(body.has-touchpad) .meter { inset: 12px auto auto 164px; width: 76px; }
+}

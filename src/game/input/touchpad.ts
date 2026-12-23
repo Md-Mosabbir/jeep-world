@@ -2,7 +2,8 @@
  * Touch controls: a stick that appears under the left thumb, after Bruno
  * Simon's folio-2025, and hold buttons on the right. On the ground the stick
  * drives; in the air it turns the jeep, and rolls it while Drift is held.
- * While Dance is held it leans the jeep on its springs.
+ * While Dance is held it leans the jeep on its springs. The rotate buttons roll
+ * it in the air, and a drag on the right half looks around.
  */
 
 export interface PadState {
@@ -12,6 +13,8 @@ export interface PadState {
   pitch: number;
   /** A thumb is on the stick. */
   active: boolean;
+  /** The rotate buttons: 1 rolls left, -1 right. */
+  roll: number;
   boost: boolean;
   drift: boolean;
   jump: boolean;
@@ -49,7 +52,24 @@ const DRIFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20c1-7 5-
 const JUMP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
 const DANCE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15 20 8M6 14v6M17 9v11"/><circle cx="6" cy="20" r="1.5"/><circle cx="17" cy="20" r="1.5"/></svg>';
 
-export function mountTouchPad(stage: HTMLElement, change: (s: PadState) => void): { show(on: boolean): void; dispose(): void } {
+const TURN_LEFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v5h5"/><path d="M4.5 10a8 8 0 1 1-.4 4"/></svg>';
+const TURN_RIGHT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v5h-5"/><path d="M19.5 10a8 8 0 1 0 .4 4"/></svg>';
+const ROAD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 4 20M16 4l4 16M12 5v2M12 11v2M12 17v2"/></svg>';
+
+export interface PadSink {
+  change(s: PadState): void;
+  /** The one-finger look: down, dragged by so many pixels, up. */
+  lookStart(): void;
+  lookMove(dx: number, dy: number): void;
+  lookEnd(): void;
+  reset(): void;
+}
+
+export const restingPad = (): PadState => ({
+  throttle: 0, steer: 0, pitch: 0, active: false, roll: 0, boost: false, drift: false, jump: false, dance: false,
+});
+
+export function mountTouchPad(stage: HTMLElement, sink: PadSink): { show(on: boolean): void; dispose(): void } {
   const root = document.createElement('div');
   root.className = 'touchpad';
   root.hidden = true;
@@ -68,6 +88,15 @@ export function mountTouchPad(stage: HTMLElement, change: (s: PadState) => void)
   hint.textContent = 'Drag to drive';
   zone.append(ring, hint);
 
+  // Right half: drag to look around, tap to look ahead again.
+  const lookZone = document.createElement('div');
+  lookZone.className = 'touchpad-look';
+  lookZone.setAttribute('aria-hidden', 'true');
+  const lookHint = document.createElement('p');
+  lookHint.className = 'touchpad-hint is-look';
+  lookHint.textContent = 'Drag to look';
+  lookZone.append(lookHint);
+
   // Right: hold-to-use buttons.
   const buttons = document.createElement('div');
   buttons.className = 'touchpad-buttons';
@@ -75,7 +104,7 @@ export function mountTouchPad(stage: HTMLElement, change: (s: PadState) => void)
     const b = document.createElement('button');
     b.type = 'button';
     b.className = `touchpad-btn ${cls}`;
-    b.innerHTML = `${icon}<span>${label}</span>`;
+    b.innerHTML = `${icon}<span>${label.split(' ')[0]}</span>`;
     b.setAttribute('aria-label', label);
     buttons.append(b);
     return b;
@@ -84,11 +113,15 @@ export function mountTouchPad(stage: HTMLElement, change: (s: PadState) => void)
   const jump = make('is-jump', 'Jump', JUMP);
   const drift = make('is-drift', 'Drift', DRIFT);
   const boost = make('is-boost', 'Boost', BOLT);
-  root.append(zone, buttons);
+  const rollLeft = make('is-roll is-roll-left', 'Rotate left', TURN_LEFT);
+  const rollRight = make('is-roll is-roll-right', 'Rotate right', TURN_RIGHT);
+  const road = make('is-road', 'Back to road', ROAD);
+  road.addEventListener('click', () => sink.reset());
+  root.append(zone, lookZone, buttons, road);
   stage.append(root);
 
-  const state: PadState = { throttle: 0, steer: 0, pitch: 0, active: false, boost: false, drift: false, jump: false, dance: false };
-  const emit = () => change({ ...state });
+  const state = restingPad();
+  const emit = () => sink.change({ ...state });
 
   // ---- the stick
   let stickId: number | null = null;
@@ -134,8 +167,7 @@ export function mountTouchPad(stage: HTMLElement, change: (s: PadState) => void)
     Object.assign(state, drive, { active: true, pitch: Math.abs(dy / REACH) < DEAD ? 0 : -dy / REACH });
     emit();
   };
-  const end = (e: PointerEvent) => {
-    if (e.pointerId !== stickId) return;
+  const dropStick = () => {
     stickId = null;
     rest();
     state.throttle = 0;
@@ -144,46 +176,88 @@ export function mountTouchPad(stage: HTMLElement, change: (s: PadState) => void)
     state.active = false;
     emit();
   };
+  const end = (e: PointerEvent) => {
+    if (e.pointerId === stickId) dropStick();
+  };
   zone.addEventListener('pointermove', move);
   zone.addEventListener('pointerup', end);
   zone.addEventListener('pointercancel', end);
 
+  // ---- looking around
+  let lookId: number | null = null;
+  let lx = 0;
+  let ly = 0;
+  const dropLook = () => {
+    if (lookId === null) return;
+    lookId = null;
+    sink.lookEnd();
+  };
+  lookZone.addEventListener('pointerdown', e => {
+    if (lookId !== null) return;
+    e.preventDefault();
+    lookId = e.pointerId;
+    lookZone.setPointerCapture(e.pointerId);
+    lx = e.clientX;
+    ly = e.clientY;
+    lookHint.hidden = true;
+    sink.lookStart();
+  });
+  lookZone.addEventListener('pointermove', e => {
+    if (e.pointerId !== lookId) return;
+    sink.lookMove(e.clientX - lx, e.clientY - ly);
+    lx = e.clientX;
+    ly = e.clientY;
+  });
+  const lookUp = (e: PointerEvent) => {
+    if (e.pointerId === lookId) dropLook();
+  };
+  lookZone.addEventListener('pointerup', lookUp);
+  lookZone.addEventListener('pointercancel', lookUp);
+
   // ---- hold buttons
-  const hold = (b: HTMLButtonElement, key: 'drift' | 'boost' | 'jump' | 'dance') => {
+  const drops: (() => void)[] = [];
+  const hold = (b: HTMLButtonElement, set: (down: boolean) => void) => {
+    let down = false;
+    const turn = (to: boolean) => {
+      if (down === to) return;
+      down = to;
+      b.classList.toggle('is-down', to);
+      set(to);
+      emit();
+    };
+    drops.push(() => turn(false));
     const on = (e: PointerEvent) => {
       e.preventDefault();
       b.setPointerCapture(e.pointerId);
-      b.classList.add('is-down');
-      state[key] = true;
-      emit();
+      turn(true);
     };
-    const off = () => {
-      if (!state[key]) return;
-      b.classList.remove('is-down');
-      state[key] = false;
-      emit();
-    };
+    const off = () => turn(false);
     b.addEventListener('pointerdown', on);
     b.addEventListener('pointerup', off);
     b.addEventListener('pointercancel', off);
     b.addEventListener('lostpointercapture', off);
     // A keyboard or switch user can still press them.
     b.addEventListener('click', e => {
-      if (e.detail !== 0) return;
-      state[key] = !state[key];
-      b.classList.toggle('is-down', state[key]);
-      emit();
+      if (e.detail === 0) turn(!down);
     });
   };
-  hold(drift, 'drift');
-  hold(boost, 'boost');
-  hold(jump, 'jump');
-  hold(dance, 'dance');
+  hold(drift, on => (state.drift = on));
+  hold(boost, on => (state.boost = on));
+  hold(jump, on => (state.jump = on));
+  hold(dance, on => (state.dance = on));
+  hold(rollLeft, on => (state.roll += on ? 1 : -1));
+  hold(rollRight, on => (state.roll -= on ? 1 : -1));
   // No long-press menu or text selection on the controls.
   root.addEventListener('contextmenu', e => e.preventDefault());
 
   return {
     show(on) {
+      // Hidden under a finger, nothing would hear it lift.
+      if (!on) {
+        dropStick();
+        dropLook();
+        for (const drop of drops) drop();
+      }
       root.hidden = !on;
       document.body.classList.toggle('has-touchpad', on);
     },
