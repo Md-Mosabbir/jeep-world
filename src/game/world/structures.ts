@@ -104,7 +104,7 @@ const village = (paints: readonly Paint[], steep: boolean): Blueprint => {
     const b = a + Math.PI / n;
     if (i % 2) parts.push({ piece: 'lantern', at: [Math.sin(b) * 11, 0, Math.cos(b) * 11], scale: 2.4, paint });
     if (i === 0 || i === 4) parts.push({ piece: i ? 'stall-green' : 'stall-red', at: [Math.sin(b) * 12.5, 0, Math.cos(b) * 12.5], yaw: b + Math.PI, scale: 2.4, paint });
-    if (i === 2) parts.push({ piece: 'cart-high', at: [Math.sin(b) * 13, 0, Math.cos(b) * 13], yaw: b + 0.7, scale: 2.4, paint });
+    if (i === 2) parts.push({ piece: 'cart', at: [Math.sin(b) * 13, 0, Math.cos(b) * 13], yaw: b + 0.7, scale: 2.4, paint });
   }
   // The fountain in the square.
   parts.push({ piece: 'fountain-round-detail', at: [0, 0, 0], scale: 2.2, paint }, hide(post(0, 0, 1, 2.2, 2.2, STONE, 10)));
