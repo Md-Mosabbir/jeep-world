@@ -55,6 +55,7 @@ import {
   type Group,
   type Node,
 } from "three/webgpu";
+import { InstancePool } from "./instance-pool";
 import { frost, leafAutumn } from "./snow";
 import {
   Fn,
@@ -498,89 +499,6 @@ export function seasonal(
 
 // ---------------------------------------------------------------- pools
 
-/**
- * A fixed block of instances drawn with one Mesh (Mesh.count, like his
- * Flowers). `inst` holds (x, y, z, scale); `extra` holds (angle, ground y).
- * A released slot gets scale 0, which collapses its triangles to a point.
- */
-export class InstancePool {
-  readonly mesh: Mesh;
-  readonly inst: InstancedBufferAttribute;
-  readonly extra: InstancedBufferAttribute;
-  private free: number[] = [];
-  private high = 0;
-  private dirty = false;
-
-  constructor(
-    readonly geometry: BufferGeometry,
-    readonly capacity: number,
-  ) {
-    this.inst = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
-    this.extra = new InstancedBufferAttribute(
-      new Float32Array(capacity * 2),
-      2,
-    );
-    this.inst.setUsage(DynamicDrawUsage);
-    this.extra.setUsage(DynamicDrawUsage);
-    this.mesh = new Mesh(geometry);
-    this.mesh.count = 0;
-    this.mesh.frustumCulled = false;
-    this.mesh.matrixAutoUpdate = false;
-  }
-
-  instNode(): Node<"vec4"> {
-    return instancedBufferAttribute(
-      this.inst,
-      "vec4",
-    ) as unknown as Node<"vec4">;
-  }
-
-  extraNode(): Node<"vec2"> {
-    return instancedBufferAttribute(
-      this.extra,
-      "vec2",
-    ) as unknown as Node<"vec2">;
-  }
-
-  alloc(): number {
-    if (this.free.length > 0) return this.free.pop()!;
-    if (this.high >= this.capacity) return -1;
-    return this.high++;
-  }
-
-  set(
-    slot: number,
-    x: number,
-    y: number,
-    z: number,
-    scale: number,
-    angle: number,
-    groundY: number,
-  ): void {
-    this.inst.setXYZW(slot, x, y, z, scale);
-    this.extra.setXY(slot, angle, groundY);
-    this.dirty = true;
-  }
-
-  release(slot: number): void {
-    this.inst.setW(slot, 0);
-    this.free.push(slot);
-    this.dirty = true;
-  }
-
-  get used(): number {
-    return this.high - this.free.length;
-  }
-
-  flush(): void {
-    if (!this.dirty) return;
-    this.mesh.count = this.high;
-    this.inst.needsUpdate = true;
-    this.extra.needsUpdate = true;
-    this.dirty = false;
-  }
-}
-
 /** Rotates a local (x, y, z) about the y axis by `a`. */
 function yaw(p: Node<"vec3">, a: Node<"float">): Node<"vec3"> {
   const c = cos(a);
@@ -668,7 +586,7 @@ export class FolioFoliage {
         this.discGeometry,
         this.discMaterial(pool, FOLIAGE_COLORS[kind]),
       );
-      disc.count = 0;
+      disc.count = 2;
       disc.frustumCulled = false;
       disc.matrixAutoUpdate = false;
       disc.layers.set(MAP_LAYER);
@@ -686,6 +604,7 @@ export class FolioFoliage {
       pool.mesh.castShadow = opts.shadows;
       pool.mesh.receiveShadow = true;
       // Under the leaves from above, so the minimap leaves them out.
+      pool.mapped = false;
       pool.mesh.layers.set(MAIN_VIEW_LAYER);
       group.add(pool.mesh);
       this.trunks[kind] = pool;
@@ -696,6 +615,7 @@ export class FolioFoliage {
     this.flowers.mesh.castShadow = opts.shadows;
     this.flowers.mesh.receiveShadow = true;
     // Smaller than a minimap pixel.
+    this.flowers.mapped = false;
     this.flowers.mesh.layers.set(MAIN_VIEW_LAYER);
     group.add(this.flowers.mesh);
   }
@@ -727,7 +647,10 @@ export class FolioFoliage {
   /** Before the minimap draws: as many discs as there are leaf clusters. */
   syncMap(): void {
     const leaves = Object.values(this.leaves);
-    this.mapDiscs.forEach((d, i) => (d.count = leaves[i]!.mesh.count));
+    this.mapDiscs.forEach((d, i) => {
+      d.count = Math.max(2, leaves[i]!.mapCount);
+      d.visible = leaves[i]!.mapCount > 0;
+    });
   }
 
   private foliageMaterial(
@@ -879,10 +802,6 @@ export class FolioFoliage {
       ...Object.values(this.trunks),
       this.flowers,
     ];
-  }
-
-  flush(): void {
-    for (const p of this.pools()) p.flush();
   }
 
   dispose(): void {

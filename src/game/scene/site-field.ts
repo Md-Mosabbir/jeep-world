@@ -12,7 +12,8 @@ import { CAVE, CAVE_CELL, ROOF, STRUCTURE_CELL, caveFloor, cavePoint, type Cave 
 import { PLANTS, type PlantSpec } from '../world/plants';
 import { STRUCTURES, type StructureSpec } from '../world/structures';
 import { CHUNK_SIZE, type Chunk } from './chunks';
-import { defaultMaterial, type InstancePool, type ShadingContext } from './foliage';
+import { defaultMaterial, type ShadingContext } from './foliage';
+import type { InstancePool } from './instance-pool';
 import { hash2 } from './hash';
 import type { Kit } from './kit';
 import { linear } from './palette';

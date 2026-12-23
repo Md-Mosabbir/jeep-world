@@ -2,6 +2,7 @@
  * Touch controls: a stick that appears under the left thumb, after Bruno
  * Simon's folio-2025, and hold buttons on the right. On the ground the stick
  * drives; in the air it turns the jeep, and rolls it while Drift is held.
+ * While Dance is held it leans the jeep on its springs.
  */
 
 export interface PadState {
@@ -14,6 +15,8 @@ export interface PadState {
   boost: boolean;
   drift: boolean;
   jump: boolean;
+  /** Held: the stick leans the jeep instead of driving it. */
+  dance: boolean;
 }
 
 /** How far the knob can go from the ring's centre, in CSS pixels. */
@@ -44,6 +47,7 @@ export function stickToDrive(dx: number, dy: number): { throttle: number; steer:
 const BOLT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>';
 const DRIFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20c1-7 5-6 7-9s1-6 7-7"/><path d="M11 21c1-5 4-5 6-8s2-3 4-4"/></svg>';
 const JUMP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
+const DANCE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15 20 8M6 14v6M17 9v11"/><circle cx="6" cy="20" r="1.5"/><circle cx="17" cy="20" r="1.5"/></svg>';
 
 export function mountTouchPad(stage: HTMLElement, change: (s: PadState) => void): { show(on: boolean): void; dispose(): void } {
   const root = document.createElement('div');
@@ -76,13 +80,14 @@ export function mountTouchPad(stage: HTMLElement, change: (s: PadState) => void)
     buttons.append(b);
     return b;
   };
+  const dance = make('is-dance', 'Dance', DANCE);
   const jump = make('is-jump', 'Jump', JUMP);
   const drift = make('is-drift', 'Drift', DRIFT);
   const boost = make('is-boost', 'Boost', BOLT);
   root.append(zone, buttons);
   stage.append(root);
 
-  const state: PadState = { throttle: 0, steer: 0, pitch: 0, active: false, boost: false, drift: false, jump: false };
+  const state: PadState = { throttle: 0, steer: 0, pitch: 0, active: false, boost: false, drift: false, jump: false, dance: false };
   const emit = () => change({ ...state });
 
   // ---- the stick
@@ -144,7 +149,7 @@ export function mountTouchPad(stage: HTMLElement, change: (s: PadState) => void)
   zone.addEventListener('pointercancel', end);
 
   // ---- hold buttons
-  const hold = (b: HTMLButtonElement, key: 'drift' | 'boost' | 'jump') => {
+  const hold = (b: HTMLButtonElement, key: 'drift' | 'boost' | 'jump' | 'dance') => {
     const on = (e: PointerEvent) => {
       e.preventDefault();
       b.setPointerCapture(e.pointerId);
@@ -173,6 +178,7 @@ export function mountTouchPad(stage: HTMLElement, change: (s: PadState) => void)
   hold(drift, 'drift');
   hold(boost, 'boost');
   hold(jump, 'jump');
+  hold(dance, 'dance');
   // No long-press menu or text selection on the controls.
   root.addEventListener('contextmenu', e => e.preventDefault());
 

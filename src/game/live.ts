@@ -4,6 +4,7 @@
  * is drawn every frame, and work such as building new land waits its turn.
  */
 import { createScheduler, type Kit } from '@frameslice/kit';
+import { AutoResolution } from './auto-resolution';
 import type { Demo, DemoOptions } from './scene';
 import { QUALITY, type QualityName } from './scene/quality';
 import { webGPUAdapterKind } from './scene/stage';
@@ -123,11 +124,14 @@ export async function startScene(canvas: HTMLCanvasElement, opts: StartOptions):
     });
 
   let failures = 0;
+  let last = Number.NaN;
+  const pixels = new AutoResolution();
   const probe = webgpu && !opts.keepWebGPU ? new SlowProbe() : null;
   const loop = (now: number) => {
     if (stopped) return;
     // Booked first, so one bad frame never ends the loop.
     requestAnimationFrame(loop);
+    const began = performance.now();
     try {
       demo.advance();
       kit.tick();
@@ -137,6 +141,8 @@ export async function startScene(canvas: HTMLCanvasElement, opts: StartOptions):
       if (failures++ === 0) console.warn('[game] frame failed', err);
       if (failures >= MAX_LOOP_FAILURES) fault ??= `Every frame fails: ${message(err)}`;
     }
+    if (last < now && pixels.frame(now - last, performance.now() - began)) demo.setRenderScale(pixels.scale);
+    last = now;
     if (probe?.frame(now, true)) fault ??= probe.verdict();
   };
   requestAnimationFrame(loop);

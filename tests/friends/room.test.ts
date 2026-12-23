@@ -6,7 +6,7 @@ import { Room, SILENT_MS } from '../../src/game/net/room';
 import type { Race } from '../../src/game/race/course';
 import { Exchange, settle } from './memory-wire';
 
-const POSE = [1, 2, 3, 4, 0, 0, 0, 1, 0, 5, 0];
+const POSE = [1, 2, 3, 4, 0, 0, 0, 1, 0, 5, 0, 0.3, 0.3, 0.3, 0.3];
 const [A, B, C] = ['AAAAAAA', 'BBBBBBB', 'CCCCCCC'];
 
 function player(ex: Exchange, code: string, clock = { now: 0 }) {
@@ -161,7 +161,7 @@ describe('messages', () => {
 describe('friends’ jeeps between poses', () => {
   it('moves evenly although poses come in steps with uneven delays', () => {
     const m = new Motion();
-    const at = (t: number) => [t, t / 50, 0, 0, 0, 0, 0, 1, 0, 20, 0];
+    const at = (t: number) => [t, t / 50, 0, 0, 0, 0, 0, 1, 0, 20, 0, 0.1, 0.8, 0.1, 9];
     let sent = 0;
     const xs: number[] = [];
     for (let now = 0; now < 2000; now += 16) {
@@ -171,6 +171,8 @@ describe('friends’ jeeps between poses', () => {
       }
       if (now > 500) xs.push(m.update(now).x);
     }
+    // A dancing friend's springs show too, within reason.
+    expect(m.shown.suspension).toEqual([0.1, 0.8, 0.1, 1]);
     const steps = xs.slice(1).map((x, i) => x - xs[i]!);
     for (const s of steps) expect(s).toBeCloseTo(16 / 50, 3);
     expect(DELAY_MS).toBeGreaterThan(66 * 2);

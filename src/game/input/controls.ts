@@ -18,7 +18,10 @@ export interface Controls {
 }
 
 /** The drive for a set of held actions and the pad (pure, for tests). */
-export function toDrive(held: ReadonlySet<Action>, pad: PadState): DriveInput {
+export function toDrive(held: ReadonlySet<Action>, stick: PadState): DriveInput {
+  // With Dance held on the pad, the stick leans the jeep and doesn't drive.
+  const pad = stick.dance ? { ...stick, throttle: 0, steer: 0, pitch: 0 } : stick;
+  const leans = (a: Action, by: number) => held.has(a) || (stick.dance && by > 0.4);
   const on = (a: Action) => (held.has(a) ? 1 : 0);
   const clamp = (x: number) => Math.max(-1, Math.min(1, x));
   return {
@@ -30,6 +33,12 @@ export function toDrive(held: ReadonlySet<Action>, pad: PadState): DriveInput {
     drift: held.has('drift') || pad.drift,
     combo: held.has('combo'),
     jump: held.has('jump') || pad.jump,
+    dance: {
+      forward: leans('danceForward', stick.pitch),
+      back: leans('danceBack', -stick.pitch),
+      left: leans('danceLeft', stick.steer),
+      right: leans('danceRight', -stick.steer),
+    },
     ...(pad.active ? { pitch: pad.pitch } : {}),
   };
 }
@@ -44,7 +53,7 @@ export function attachControls(stage: HTMLElement, sink: DriveSink, start: Bindi
   const look = new Look();
   let enabled = false;
   let byKey = new Map<string, Action[]>();
-  let pad: PadState = { throttle: 0, steer: 0, pitch: 0, active: false, boost: false, drift: false, jump: false };
+  let pad: PadState = { throttle: 0, steer: 0, pitch: 0, active: false, boost: false, drift: false, jump: false, dance: false };
   const send = () => {
     if (enabled) sink.input(toDrive(held, pad));
   };

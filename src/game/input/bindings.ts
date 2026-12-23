@@ -1,15 +1,19 @@
 /** Which key or mouse button does what. The player can change these; they are kept in this browser. */
 export const ACTIONS = {
-  forward: { label: 'Drive, nose down in the air', keys: ['KeyW', 'ArrowUp'] },
-  back: { label: 'Brake and reverse, nose up in the air', keys: ['KeyS', 'ArrowDown'] },
-  left: { label: 'Steer left', keys: ['KeyA', 'ArrowLeft'] },
-  right: { label: 'Steer right', keys: ['KeyD', 'ArrowRight'] },
+  forward: { label: 'Drive, nose down in the air', keys: ['KeyW'] },
+  back: { label: 'Brake and reverse, nose up in the air', keys: ['KeyS'] },
+  left: { label: 'Steer left', keys: ['KeyA'] },
+  right: { label: 'Steer right', keys: ['KeyD'] },
   boost: { label: 'Boost', keys: ['ShiftLeft', 'ShiftRight'] },
   drift: { label: 'Drift, or roll with steering in the air', keys: ['Space'] },
   rollLeft: { label: 'Roll left', keys: ['KeyQ'] },
   rollRight: { label: 'Roll right', keys: ['KeyE'] },
   combo: { label: 'Secondary rotation: hold with steer left or right in the air', keys: ['ShiftLeft', 'ShiftRight'] },
   jump: { label: 'Jump', keys: ['KeyC'] },
+  danceForward: { label: 'Dance: lean forward', keys: ['ArrowUp'] },
+  danceBack: { label: 'Dance: lean back', keys: ['ArrowDown'] },
+  danceLeft: { label: 'Dance: lean left', keys: ['ArrowLeft'] },
+  danceRight: { label: 'Dance: lean right', keys: ['ArrowRight'] },
   reset: { label: 'Back to the road', keys: ['KeyP'] },
   look: { label: 'Look around (hold and move the mouse, press to reset)', keys: ['Mouse1'] },
 } as const satisfies Record<string, { label: string; keys: readonly string[] }>;
@@ -46,6 +50,8 @@ export function rebind(b: Bindings, action: Action, key: string, add = false): B
   return next;
 }
 
+const DANCE_KEYS = [['forward', 'danceForward'], ['back', 'danceBack'], ['left', 'danceLeft'], ['right', 'danceRight']] as const;
+
 export function readBindings(text: string | null): Bindings {
   const out = defaultBindings();
   if (!text) return out;
@@ -54,6 +60,16 @@ export function readBindings(text: string | null): Bindings {
     for (const a of ACTION_NAMES) {
       const keys = saved[a];
       if (Array.isArray(keys) && keys.every(k => typeof k === 'string')) out[a] = keys;
+    }
+    if (!('danceForward' in saved)) {
+      // Saved when the arrows drove. They dance now, unless they are the only keys an action has.
+      for (const [drives, dances] of DANCE_KEYS) {
+        const arrow = ACTIONS[dances].keys[0];
+        const rest = out[drives].filter(k => k !== arrow);
+        if (rest.length) out[drives] = rest;
+      }
+      for (const [, dances] of DANCE_KEYS)
+        out[dances] = ACTIONS[dances].keys.filter(k => !ACTION_NAMES.some(a => a !== dances && out[a].includes(k)));
     }
   } catch {
     /* not ours: keep the defaults */

@@ -42,3 +42,7 @@
 .overlay input { background: #111; border: 1px solid #5a5a5a; min-width: 0; }
 .overlay input::placeholder { color: #a5a5a5; }
 .wide { width: min(100%, 760px); }
+.choices { display: grid; gap: 8px; margin-bottom: 16px; }
+.overlay .choices button { background: #444; }
+.overlay .choices button[aria-pressed='true'] { background: #444; box-shadow: inset 0 0 0 3px var(--brand); }
+.choices span { display: block; margin-top: 4px; font-size: 14px; font-weight: 400; }

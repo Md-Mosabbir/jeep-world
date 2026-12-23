@@ -396,7 +396,7 @@ export class World {
     if (this.caveAt(x, z)) return 'cave';
     const d = Math.abs(this.roadDistance(x, z));
     if (d < ROAD_HALF_WIDTH + 0.6 + this.n3.noise(x / 3, z / 3) * 0.5) return 'dirt';
-    if (normalY < 0.8 + this.n3.noise(x / 9, z / 9) * 0.04) return 'rock';
+    if (normalY < 0.7 + this.n3.noise(x / 9, z / 9) * 0.04) return 'rock';
     const land = SPECS[this.biome(x, z)].ground;
     if (land !== 'grass') return land;
     if (this.n2.noise(x / 150, z / 150) + this.n3.noise(x / 31, z / 31) * 0.25 > 0.35) return 'dry';

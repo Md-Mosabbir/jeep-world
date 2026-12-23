@@ -66,6 +66,7 @@ import {
 import { Props } from "./props";
 import { Landmarks } from "./landmarks";
 import { FarLand } from "./farland";
+import { PoolView } from "./instance-pool";
 import { SiteField } from "./site-field";
 import { Decals, markKind } from "./decals";
 import { SnowCover } from "./snow";
@@ -520,6 +521,7 @@ export async function createDemo(
   const sites = new SiteField(world, props.kit, propsGroup, shading, quality.shadowMap > 0, (s) =>
     vehicle.physics.addSolid(s),
   );
+  const poolView = new PoolView(quality.smallest);
   field.onDrop = (c) => {
     sites.release(c);
     props.release(c);
@@ -554,6 +556,7 @@ export async function createDemo(
     reach: quality.grassReach,
     reachSubdivisions: quality.grassReachSubdivisions,
     fieldSize: grassWidth,
+    ground: field,
     shading,
     wind: props.foliage.wind,
     perlin: props.foliage.perlin,
@@ -653,6 +656,11 @@ export async function createDemo(
     const wantZ = cz - bz * back;
     let wantY = cy + (chase ? 3.4 + 8.5 * Math.sin(view.pitch) : 1.5);
     wantY = Math.max(wantY, world.height(wantX, wantZ) + 1.6);
+    // Up over any rise in between, so it never hides the jeep.
+    for (const f of [0.35, 0.6, 0.85]) {
+      const rise = world.height(cx - bx * back * f, cz - bz * back * f) + 0.5 - cy;
+      wantY = Math.max(wantY, cy + 0.6 + (rise - 0.6) / f);
+    }
     const p = camera.position;
     if (chase) {
       // Behind the jeep at a set distance; only the height eases, so kicks and landings don't jolt it.
@@ -806,8 +814,12 @@ export async function createDemo(
       vehicle.x + vehicle.forwardX * ahead,
       vehicle.z + vehicle.forwardZ * ahead,
     );
+    // At once, so grass never stands at the height of ground it has left.
+    grass.flush();
     camera.updateMatrixWorld();
     grass.view(camera);
+    poolView.update(camera, vehicle, cycle.lightDir.value);
+    props.look(poolView);
     sun.target.position.set(vehicle.x, vehicle.y, vehicle.z);
     const ld = cycle.lightDir.value;
     sun.position.set(
@@ -940,16 +952,16 @@ export async function createDemo(
   const layers: Record<JobName | "draw", Layer> = {
     // Near ground first; then a few rows of the far land.
     terrain: new CpuLayer(() => {
-      if (field.build(1, 4) === 0) farLand.build(frameDt > 0.05 ? 12 : 3);
+      if (field.pending) field.build(Infinity, 3);
+      else farLand.build(3);
     }),
     props: new CpuLayer(() => {
       // More at a time when frames are long anyway, as with the grass.
       plantNearest(Math.min(8, Math.max(2, Math.round(frameDt * 40))));
-      props.flush();
     }),
     grass: new CpuLayer(() => {
       // More at a time when frames are long anyway, so a slow machine catches up too.
-      grass.layout(Infinity, Math.min(8, Math.max(3, frameDt * 150)));
+      grass.layout(Infinity, Math.min(6, Math.max(2.5, frameDt * 120)));
       grass.flush();
     }),
     dust: new CpuLayer((t) => {
@@ -1006,7 +1018,6 @@ export async function createDemo(
           if (++n >= 2) break;
         }
       }
-      props.kit.flush();
       landmarks.update(
         dt,
         t,
@@ -1103,7 +1114,7 @@ export async function createDemo(
         mapCam.up.set(vehicle.forwardX, 0, vehicle.forwardZ);
         mapCam.lookAt(vehicle.x, vehicle.y, vehicle.z);
         props.foliage.seeThrough.value = 0;
-        props.foliage.syncMap();
+        props.forMap(true);
         // three redraws the sun's shadow map once per camera per frame; the
         // minimap reuses the main view's instead of paying for its own.
         const shadowWas = sun.shadow.autoUpdate;
@@ -1112,6 +1123,7 @@ export async function createDemo(
           renderPass(r, scene, mapCam, mapRT, true, fogColor.getHex(), 1);
         sun.shadow.autoUpdate = shadowWas;
         props.foliage.seeThrough.value = 1;
+        props.forMap(false);
       },
       (r) => compileInto(r, scene, mapCam, mapRT),
     ),
@@ -1140,7 +1152,7 @@ export async function createDemo(
         if (c.mesh && !c.propsPlaced) return true;
       return false;
     },
-    grass: () => grass.pending > 0,
+    grass: () => grass.ready,
     dust: () =>
       dust.busy || Math.abs(vehicle.speed) > 2.5 || cycle.night.value > 0.3,
     // Waits like a process on I/O while the jeep stands still: nothing new to draw.
@@ -1252,13 +1264,11 @@ export async function createDemo(
   farLand.build(Infinity);
   for (const c of field.chunks.values())
     if (c.mesh && !c.propsPlaced) props.place(c);
-  props.flush();
   for (const c of field.chunks.values())
     if (c.mesh && !c.landmarksPlaced) {
       landmarks.place(c);
       sites.place(c);
     }
-  props.kit.flush();
   snowCover.settle(
     field.chunks.values(),
     seasons.state.snow,
@@ -1346,7 +1356,6 @@ export async function createDemo(
         field.build(Infinity);
         // The plants and grass close by too; the rest follows over the next frames.
         plantNearest(Infinity, 110);
-        props.flush();
         grass.focusOn(x, z);
         grass.layout(Infinity, 160);
         grass.flush();

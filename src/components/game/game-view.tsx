@@ -7,27 +7,34 @@ import { FriendsPanel } from '@/components/friends/friends-panel';
 import { StatsView } from '@/components/hud/stats-view';
 import { Notice } from '@/components/hud/notice';
 import { ControlsPanel } from '@/components/menu/controls-panel';
+import { GraphicsPanel } from '@/components/menu/graphics-panel';
 import { HomeMenu } from '@/components/menu/home-menu';
 import menu from '@/components/menu/menu.module.css';
 import { RaceHud } from '@/components/race/race-hud';
 import { RacePanel } from '@/components/race/race-panel';
+import { loadQuality, saveQuality } from '@/game/graphics';
 import { cleanCode } from '@/game/net/identity';
 import { defaultBindings, loadBindings, saveBindings, type Bindings } from '@/game/input/bindings';
+import type { QualityName } from '@/game/scene/quality';
 import { useGame } from './use-game';
 
-type Screen = 'home' | 'controls' | 'friends' | 'race' | 'drive';
+type Screen = 'home' | 'controls' | 'graphics' | 'friends' | 'race' | 'drive';
 
 /** The whole game: the world, and the menus and meters over it. The world drives itself behind the menus. */
 export function GameView() {
   const stage = useRef<HTMLElement>(null);
-  const { game, error } = useGame(stage);
+  const [quality, setQuality] = useState<QualityName | null>(null);
+  const { game, error } = useGame(stage, quality);
   const [screen, setScreen] = useState<Screen>('home');
   const [started, setStarted] = useState(false);
   const [bindings, setBindings] = useState<Bindings>(defaultBindings);
   const driving = screen === 'drive';
 
   // After mounting, so the server and the first browser render agree.
-  useEffect(() => setBindings(loadBindings()), []);
+  useEffect(() => {
+    setBindings(loadBindings());
+    setQuality(loadQuality());
+  }, []);
   useEffect(() => game?.setPlaying(driving), [game, driving]);
 
   // An invite link (?join=CODE) opens the friends screen once the world is there.
@@ -74,6 +81,10 @@ export function GameView() {
     },
     [game],
   );
+  const changeQuality = (q: QualityName) => {
+    saveQuality(q);
+    setQuality(q);
+  };
   const play = () => {
     setStarted(true);
     setScreen('drive');
@@ -95,12 +106,15 @@ export function GameView() {
       {!error && !driving && (
         <div className={menu.overlay}>
           {screen === 'home' && (
-            <HomeMenu ready={!!game} started={started} onPlay={play} onFriends={() => setScreen('friends')} onRace={() => setScreen('race')} onControls={() => setScreen('controls')} />
+            <HomeMenu ready={!!game} started={started} onPlay={play} onFriends={() => setScreen('friends')} onRace={() => setScreen('race')} onGraphics={() => setScreen('graphics')} onControls={() => setScreen('controls')} />
           )}
           {screen === 'friends' && game && (
             <FriendsPanel session={game.session} invite={invite} onJoined={play} onRace={() => setScreen('race')} onBack={() => setScreen('home')} />
           )}
           {screen === 'race' && game && <RacePanel game={game} onBack={() => setScreen('home')} />}
+          {screen === 'graphics' && quality && (
+            <GraphicsPanel quality={quality} ready={!!game} together={!!game?.session.view.players.length} onChange={changeQuality} onBack={() => setScreen('home')} />
+          )}
           {screen === 'controls' && (
             <ControlsPanel bindings={bindings} onChange={changeKeys} onBack={() => setScreen('home')} />
           )}

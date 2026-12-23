@@ -2,16 +2,15 @@
  * Starts the whole game inside an element and hands back a way to stop it.
  * This is the only file the React side needs.
  *
- * ?renderer=webgl|webgpu picks the backend, ?quality=low|medium|high the detail.
+ * ?renderer=webgl|webgpu picks the backend.
  */
 import { mountFullscreen } from './fullscreen';
 import { loadBindings, type Bindings } from './input/bindings';
 import { attachControls } from './input/controls';
-import { isTouchScreen } from './input/touchpad';
 import { startScene } from './live';
 import type { AirView } from './scene/airscore';
 import { readStats, type Stats } from './stats';
-import { isQualityName } from './scene/quality';
+import type { QualityName } from './scene/quality';
 import type { World } from './scene/terrain';
 import { Session } from './session';
 import { startSound } from './sound';
@@ -40,7 +39,7 @@ export interface Game {
   /** The land, for the map. */
   world: World;
   /** Where the jeep is, and which way it points. */
-  where: () => { x: number; z: number; heading: number };
+  where: () => Place;
   stop(): void;
 }
 
@@ -60,19 +59,32 @@ function reloadOnWebGL(): void {
   location.replace(url);
 }
 
-/** `onFault` is called if the graphics fail for good after a normal start. */
-export async function startGame(stage: HTMLElement, onFault: (why: string) => void): Promise<Game> {
+export interface Place {
+  x: number;
+  z: number;
+  heading: number;
+}
+
+export interface GameOptions {
+  quality: QualityName;
+  /** Where to put the jeep. Left out: at the start of the road. */
+  at?: Place | null;
+  /** Called if the graphics fail for good after a normal start. */
+  onFault: (why: string) => void;
+}
+
+export async function startGame(stage: HTMLElement, { quality, at, onFault }: GameOptions): Promise<Game> {
   const params = new URLSearchParams(location.search);
   const renderer = params.get('renderer');
-  const picked = params.get('quality');
 
   let session: Session | null = null;
   const open = async (forceWebGL: boolean) => {
     const canvas = addCanvas(stage);
     try {
       const run = await startScene(canvas, {
-        quality: isQualityName(picked) ? picked : isTouchScreen() ? 'low' : 'medium',
+        quality,
         forceWebGL,
+        demo: at ? { startZ: at.z } : {},
         keepWebGPU: renderer === 'webgpu',
         onFrame: () => session?.frame(),
       });
@@ -87,6 +99,7 @@ export async function startGame(stage: HTMLElement, onFault: (why: string) => vo
     throw e;
   });
   const { demo } = run;
+  if (at) demo.teleport(at.x, at.z, at.heading);
   const friends = (session = new Session(demo));
 
   const resize = new ResizeObserver(() => demo.resize(canvas.clientWidth, canvas.clientHeight));

@@ -1,3 +1,4 @@
+import { InstancePool } from "./instance-pool";
 /**
  * The prop kit: everything in the world that is not a tree, a bush, Bruno's
  * white flowers or a rock. Basalt column clusters, rail fences and lamps along
@@ -44,7 +45,6 @@ import { MARKET, STRUCTURES, STRUCTURE_KINDS, WINDMILL, type StructureKind } fro
 import { blueprintGeometry } from "../world/blueprint";
 import {
   defaultMaterial,
-  InstancePool,
   type ShadingContext,
   type Wind,
 } from "./foliage";
@@ -1014,7 +1014,8 @@ export class Kit {
       const pool = new InstancePool(shape ?? new BufferGeometry(), cap);
       pool.mesh.material = plant ? this.track(plantMaterial(opts, pool, plant)) : this.material(opts, pool, spec);
       // Without the files (or, in tests, without a browser) there is nothing to draw it with.
-      pool.mesh.visible = !plant || !!opts.models?.texture;
+      pool.enabled = !plant || !!opts.models?.texture;
+      pool.mesh.visible = pool.enabled;
       pool.mesh.castShadow = opts.shadows && spec.shadows === true;
       pool.mesh.receiveShadow = true;
       group.add(pool.mesh);
@@ -1072,10 +1073,6 @@ export class Kit {
     })();
     this.materials.push(m);
     return m;
-  }
-
-  flush(): void {
-    for (const k of ALL_KINDS) this.pools[k].flush();
   }
 
   counts(): Record<KitKind, number> {

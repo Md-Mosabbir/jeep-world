@@ -19,12 +19,13 @@ npm run dev
 
 | Key | Does |
 | --- | --- |
-| WASD or arrows | Drive; tilt and turn the jeep in the air |
+| WASD | Drive; tilt and turn the jeep in the air |
 | Shift | Boost: free on the ground, uses the meter in the air |
 | Shift + A or D | Roll in the air |
 | Q and E | Roll left and right in the air |
 | Space | Drift; with A or D in the air, roll |
 | C | Jump |
+| Arrows | Dance like a lowrider: lean forward, back, left or right on the springs; tap to hop, and hold two opposite arrows to stand tall |
 | P | Back to the road, or to the last checkpoint in a race |
 | Scroll button | Hold and move the mouse to look around; press once to reset |
 | Esc | Menu |
@@ -34,7 +35,7 @@ npm run dev
 
 All but I, M, F and Esc can be changed under Controls, to other keys or mouse buttons.
 
-Touch screens get a stick and buttons. Add `?renderer=webgl` or `?quality=low` (or `medium`, `high`) to the address to force a setting.
+Touch screens get a stick and buttons. Pick Low, Medium or High under Graphics in the menu. `?renderer=webgl` or `?quality=low` (or `medium`, `high`) in the address forces a setting.
 
 ## Friends and races
 

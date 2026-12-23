@@ -71,7 +71,7 @@ export const JOB_COST_HINTS: Readonly<Record<JobName | "draw", number>> = {
 export const JOB_PRIORITIES: Readonly<Record<JobName, number>> = {
   terrain: 7,
   props: 5,
-  grass: 4,
+  grass: 8,
   tracks: 3,
   dust: 3,
   sky: 2,

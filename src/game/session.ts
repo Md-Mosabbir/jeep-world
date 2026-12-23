@@ -195,7 +195,7 @@ export class Session {
     if (!this.room || this.room.players.length === 0) return;
     const v = this.demo.vehicle;
     const r = (n: number) => Math.round(n * 1000) / 1000;
-    this.room.sendPose([Math.round(performance.now()), v.x, v.y, v.z, ...v.quaternion, v.steerAngle, v.speed, v.boosting ? 1 : 0].map(r));
+    this.room.sendPose([Math.round(performance.now()), v.x, v.y, v.z, ...v.quaternion, v.steerAngle, v.speed, v.boosting ? 1 : 0, ...v.suspension].map(r));
   }
 
   private refresh(): void {

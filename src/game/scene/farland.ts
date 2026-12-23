@@ -76,7 +76,7 @@ export function* buildTile(world: World, { x, z, size }: TileSpot): Generator<vo
       const w = world.biomes(px, pz);
       const lake = world.lakeLevel(px, pz);
       const road = Math.abs(world.roadDistance(px, pz)) < Math.max(ROAD_HALF_WIDTH, gap / 2);
-      const c = lake !== null ? LAKE : road && size <= 256 ? DIRT : mixColour(w, v.y < 0.8 ? 'rock' : 'floor');
+      const c = lake !== null ? LAKE : road && size <= 256 ? DIRT : mixColour(w, v.y < 0.7 ? 'rock' : 'floor');
       if (lake !== null) v.set(0, 1, 0);
       pos.set([px, (lake ?? at(0, 0)) - SINK, pz], k * 3);
       v.toArray(nor, k * 3);

@@ -14,8 +14,8 @@
  * ground is endless hills, so the "grass" job bakes a ground map around the
  * view instead: 320 x 320 cells of 0.5 m holding height, grass amount and a
  * key saying which 160 m square the cell was baked for. The map wraps like the
- * blades do, so moving on only re-bakes the strip of cells that came into
- * range. A blade is hidden until the four cells its height is filtered from
+ * blades do, so moving on only re-bakes the strip of ground that came into
+ * range, read from the drawn chunks. Ground on its way out is blanked at once. A blade is hidden until the four cells its height is filtered from
  * are baked (the job was starved, or the jeep outran it).
  * Blades shrink away towards the edge of the field because our camera looks
  * at the horizon, where his looks down.
@@ -92,6 +92,8 @@ const MAP = GRASS_MAP;
 const CELL = GRASS_CELL;
 const HALF = MAP / 2;
 const SPAN = MAP * CELL;
+/** The map is measured in blocks of 2 x 2 cells: four heights, one look. */
+const BLOCK = CELL * 2;
 /**
  * How far the filtered key may sit from the cell's key and still count as
  * baked. A stale neighbour off by one key with weight w shifts it by w and
@@ -100,8 +102,8 @@ const SPAN = MAP * CELL;
 export const GRASS_KEY_TOLERANCE = 0.01;
 /** The key of a cell that isn't baked. It matches no square. */
 const NONE = DataUtils.toHalfFloat(255);
-/** Cells baked per unit of `layout(count)`. */
-const BATCH = 256;
+/** Blocks baked per unit of `layout(count)`. */
+const BATCH = 64;
 
 export interface GrassOptions {
   /** Blades per side of the field (his `subdivisions`, 280). */
@@ -114,6 +116,8 @@ export interface GrassOptions {
   reachSubdivisions?: number;
   /** Uniform for the width on show, shared with the floor shading. Made here when not given. */
   fieldSize?: UniformNode<"float", number>;
+  /** Ours: the drawn ground. Without it, heights come from the world's own formula, which is much slower. */
+  ground?: DrawnGround;
   shading: ShadingContext;
   wind: Wind;
   perlin: Texture;
@@ -154,7 +158,16 @@ export function grassFieldFade(
 export const grassKey = (cx: number, cz: number) =>
   (Math.floor(cx / MAP) & 3) + 4 * (Math.floor(cz / MAP) & 3);
 
-const wrap = (i: number) => ((i % MAP) + MAP) % MAP;
+const wrapBlock = (i: number) => ((i % HALF) + HALF) % HALF;
+
+/** The ground as it is drawn, for the grass to stand on. */
+export interface DrawnGround {
+  /** Up component of the normal at a spot, or null while there is no ground. */
+  normalY(x: number, z: number): number | null;
+  height(x: number, z: number): number;
+  /** Goes up when new ground is there. */
+  readonly built?: number;
+}
 
 export class Grass {
   /** The near field (his size, used by bench runs) and the wide one (ours, much further). */
@@ -189,29 +202,26 @@ export class Grass {
   /** The blades' colour on each cell, and their height (as a share of GRASS_TALLEST) in alpha. */
   private readonly looks = new Uint8Array(MAP * MAP * 4);
   private readonly lookMap: DataTexture;
-  /** World cell each map texel holds, or NaN. */
-  private readonly heldX = new Float64Array(MAP * MAP).fill(Number.NaN);
-  private readonly heldZ = new Float64Array(MAP * MAP).fill(Number.NaN);
-  /**
-   * What grows, measured on blocks of 2 x 2 cells: the slope takes four
-   * heights, so asking for it once per block makes the bake several times cheaper.
-   */
-  private readonly blockX = new Float64Array(HALF * HALF).fill(Number.NaN);
-  private readonly blockZ = new Float64Array(HALF * HALF).fill(Number.NaN);
-  private readonly blockGrass = new Uint8Array(HALF * HALF);
-  private readonly blockLook = new Uint8Array(HALF * HALF * 4);
-  /** Cells waiting to be baked, as world cell coordinates. */
+  /** The block of 2 x 2 cells (1 m) each part of the map holds, or NaN. The map is filled a block at a time. */
+  private readonly heldX = new Float64Array(HALF * HALF).fill(Number.NaN);
+  private readonly heldZ = new Float64Array(HALF * HALF).fill(Number.NaN);
+  /** Blocks waiting to be baked, nearest first. */
   private queue: [number, number][] = [];
+  /** Blocks whose ground wasn't there when their turn came, and how much ground there was then. */
+  private waiting: [number, number][] = [];
+  private seen = 0;
   private wx0 = Number.NaN;
   private wz0 = Number.NaN;
   private uploadPending = false;
   private half: number;
+  private readonly ground: DrawnGround;
 
   constructor(
     private readonly world: World,
     group: Group,
     opts: GrassOptions,
   ) {
+    this.ground = opts.ground ?? { normalY: (x, z) => world.normalY(x, z, 0.8), height: (x, z) => world.height(x, z) };
     this.center = opts.center ?? uniform(new Vector2()).setGroup(renderGroup);
     const size = Math.min(opts.size, SPAN - 4);
     this.nearSize = size;
@@ -484,114 +494,113 @@ export class Grass {
     this.viewTan.value = len > 1e-3 ? (tanY * camera.aspect) / len : 1e6;
   }
 
-  /** Every frame: move the field and queue the ground cells that came into range. */
+  /** Every frame: move the field and queue the ground that came into range. */
   focusOn(x: number, z: number): void {
     this.center.value.set(x, z);
-    const x0 = Math.floor((x - this.half) / CELL);
-    const z0 = Math.floor((z - this.half) / CELL);
+    const x0 = Math.floor((x - this.half) / BLOCK);
+    const z0 = Math.floor((z - this.half) / BLOCK);
     if (x0 === this.wx0 && z0 === this.wz0) return;
-    const w = Math.ceil((2 * this.half) / CELL) + 2;
-    const fresh =
-      Number.isNaN(this.wx0) ||
-      Math.abs(x0 - this.wx0) >= w ||
-      Math.abs(z0 - this.wz0) >= w;
-    if (fresh) {
-      this.queue = [];
-      this.forgetOutside(x0, z0, w);
-    }
-    let added = false;
+    const w = Math.ceil((2 * this.half) / BLOCK) + 1;
+    const inside = (i: number, j: number) => i >= x0 && i < x0 + w && j >= z0 && j < z0 + w;
+    const fresh = !(Math.abs(x0 - this.wx0) < w && Math.abs(z0 - this.wz0) < w);
+    this.queue = fresh ? [] : this.queue.filter(([i, j]) => inside(i, j));
+    this.waiting = fresh ? [] : this.waiting.filter(([i, j]) => inside(i, j));
+    if (fresh) for (let b = 0; b < HALF * HALF; b++) if (!inside(this.heldX[b]!, this.heldZ[b]!)) this.forget(b);
+    const added: [number, number][] = [];
     for (let j = z0; j < z0 + w; j++) {
       // Only the strips that entered the window need a look.
       const rowNew = fresh || j < this.wz0 || j >= this.wz0 + w;
       for (let i = x0; i < x0 + w; i++) {
         if (!rowNew && i >= this.wx0 && i < this.wx0 + w) continue;
-        const t = wrap(j) * MAP + wrap(i);
-        if (this.heldX[t] !== i || this.heldZ[t] !== j) {
-          this.queue.push([i, j]);
-          added = true;
-        }
+        const b = wrapBlock(j) * HALF + wrapBlock(i);
+        if (this.heldX[b] === i && this.heldZ[b] === j) continue;
+        this.forget(b);
+        added.push([i, j]);
       }
     }
     this.wx0 = x0;
     this.wz0 = z0;
-    if (!added) return;
-    // Nearest first, and drop cells that left the window.
-    const cx = x / CELL;
-    const cz = z / CELL;
-    this.queue = this.queue.filter(
-      ([i, j]) => i >= x0 && i < x0 + w && j >= z0 && j < z0 + w,
-    );
-    this.queue.sort(
-      (a, b) =>
-        (a[0] - cx) ** 2 +
-        (a[1] - cz) ** 2 -
-        ((b[0] - cx) ** 2 + (b[1] - cz) ** 2),
-    );
+    if (!added.length) return;
+    const cx = x / BLOCK;
+    const cz = z / BLOCK;
+    const away = ([i, j]: [number, number]) => (i - cx) ** 2 + (j - cz) ** 2;
+    added.sort((a, b) => away(a) - away(b));
+    // New strips lie at the edge, so after what already waits they are still about nearest first.
+    this.queue = this.queue.concat(added);
   }
 
   /**
-   * After a jump, drops every baked cell outside the new window. Keys repeat
-   * every 640 m, so an old cell could pass for a new one and hang in the sky.
+   * Blanks a block that is to hold another place. Keys repeat every 640 m, so
+   * left alone, old ground could pass for new and hold grass up in the sky.
    */
-  private forgetOutside(x0: number, z0: number, w: number): void {
-    for (let t = 0; t < MAP * MAP; t++) {
-      const i = this.heldX[t]!;
-      const j = this.heldZ[t]!;
-      if (Number.isNaN(i) || (i >= x0 && i < x0 + w && j >= z0 && j < z0 + w)) continue;
-      this.heldX[t] = this.heldZ[t] = Number.NaN;
-      this.data[t * 4 + 3] = NONE;
-    }
+  private forget(b: number): void {
+    if (Number.isNaN(this.heldX[b]!)) return;
+    this.heldX[b] = this.heldZ[b] = Number.NaN;
+    const t = Math.floor(b / HALF) * 2 * MAP + (b % HALF) * 2;
+    for (const c of [t, t + 1, t + MAP, t + MAP + 1]) this.data[c * 4 + 3] = NONE;
     this.uploadPending = true;
   }
 
-  /** Batches of ground cells waiting to be baked. */
+  /** Batches of ground waiting to be baked. */
   get pending(): number {
-    return Math.ceil(this.queue.length / BATCH);
+    return Math.ceil((this.queue.length + this.waiting.length) / BATCH);
   }
 
-  /** The block a cell is in, measured now if it isn't yet. */
-  private block(i: number, j: number): number {
-    const bi = i >> 1;
-    const bj = j >> 1;
-    const b = (wrap(j) >> 1) * HALF + (wrap(i) >> 1);
-    if (this.blockX[b] === bi && this.blockZ[b] === bj) return b;
-    const x = (bi * 2 + 1) * CELL;
-    const z = (bj * 2 + 1) * CELL;
-    const w = this.world;
-    this.blockGrass[b] = isGrassy(w.ground(x, z, w.normalY(x, z, 0.8))) ? 1 : 0;
-    const look = w.grass(x, z);
-    for (let c = 0; c < 3; c++) this.blockLook[b * 4 + c] = look.colour[c]! * 255;
-    this.blockLook[b * 4 + 3] = (look.height / GRASS_TALLEST) * 255;
-    this.blockX[b] = bi;
-    this.blockZ[b] = bj;
-    return b;
+  /** Whether a run would get anything done now. */
+  get ready(): boolean {
+    return this.queue.length > 0 || (this.waiting.length > 0 && this.ground.built !== this.seen);
   }
 
-  /** The "grass" job: bakes up to `count` batches of ground cells, nearest first, for at most about `ms`. */
+  /** The "grass" job: bakes up to `count` batches of ground, nearest first, for at most about `ms`. */
   layout(count: number, ms = Infinity): number {
+    if (this.ground.built !== this.seen) {
+      this.seen = this.ground.built ?? 0;
+      this.queue = this.waiting.concat(this.queue);
+      this.waiting = [];
+    }
     const most = Math.min(this.queue.length, count * BATCH);
     const end = performance.now() + ms;
-    const d = this.data;
     let n = 0;
+    let done = 0;
     for (; n < most; n++) {
       if (n % 32 === 31 && performance.now() > end) break;
       const [i, j] = this.queue[n]!;
-      const t = wrap(j) * MAP + wrap(i);
-      if (this.heldX[t] === i && this.heldZ[t] === j) continue;
-      const b = this.block(i, j);
-      const h = this.world.height((i + 0.5) * CELL, (j + 0.5) * CELL);
-      const whole = Math.floor(h);
-      d[t * 4] = DataUtils.toHalfFloat(whole);
-      d[t * 4 + 1] = DataUtils.toHalfFloat(this.blockGrass[b]!);
-      d[t * 4 + 2] = DataUtils.toHalfFloat(h - whole);
-      d[t * 4 + 3] = DataUtils.toHalfFloat(grassKey(i, j));
-      for (let c = 0; c < 4; c++) this.looks[t * 4 + c] = this.blockLook[b * 4 + c]!;
-      this.heldX[t] = i;
-      this.heldZ[t] = j;
+      // No ground there yet: nothing for the grass to stand on.
+      if (this.bake(i, j)) done++;
+      else this.waiting.push(this.queue[n]!);
     }
     this.queue.splice(0, n);
-    if (n > 0) this.uploadPending = true;
-    return Math.ceil(n / BATCH);
+    if (done > 0) this.uploadPending = true;
+    return Math.ceil(done / BATCH);
+  }
+
+  /** Measures one block: four heights, and what grows in the middle. False when its ground isn't there. */
+  private bake(i: number, j: number): boolean {
+    const x = (i + 0.5) * BLOCK;
+    const z = (j + 0.5) * BLOCK;
+    const { world, data: d, looks } = this;
+    const up = this.ground.normalY(x, z);
+    if (up === null) return false;
+    const grass = DataUtils.toHalfFloat(isGrassy(world.ground(x, z, up)) ? 1 : 0);
+    const look = world.grass(x, z);
+    const key = DataUtils.toHalfFloat(grassKey(i * 2, j * 2));
+    for (let dj = 0; dj < 2; dj++) {
+      for (let di = 0; di < 2; di++) {
+        const t = (wrapBlock(j) * 2 + dj) * MAP + wrapBlock(i) * 2 + di;
+        const h = this.ground.height((i * 2 + di + 0.5) * CELL, (j * 2 + dj + 0.5) * CELL);
+        const whole = Math.floor(h);
+        d[t * 4] = DataUtils.toHalfFloat(whole);
+        d[t * 4 + 1] = grass;
+        d[t * 4 + 2] = DataUtils.toHalfFloat(h - whole);
+        d[t * 4 + 3] = key;
+        for (let c = 0; c < 3; c++) looks[t * 4 + c] = look.colour[c]! * 255;
+        looks[t * 4 + 3] = (look.height / GRASS_TALLEST) * 255;
+      }
+    }
+    const b = wrapBlock(j) * HALF + wrapBlock(i);
+    this.heldX[b] = i;
+    this.heldZ[b] = j;
+    return true;
   }
 
   /** Uploads the ground map if any cell changed. */

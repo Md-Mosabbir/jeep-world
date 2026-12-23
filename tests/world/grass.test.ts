@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DataUtils, Group } from 'three/webgpu';
+import { DataUtils, Group, MeshBasicMaterial } from 'three/webgpu';
 import { float, vec3 } from 'three/tsl';
 import { Wind, perlinTexture } from '../../src/game/scene/foliage';
 import { GRASS_CELL, GRASS_MAP, Grass, grassKey } from '../../src/game/scene/grass';
+import { ChunkField } from '../../src/game/scene/chunks';
 import { World, isGrassy } from '../../src/game/scene/terrain';
 import { BIOMES } from '../../src/game/world/biomes';
 
@@ -47,6 +48,7 @@ describe("Bruno Simon's grass on our hills", () => {
     const strip = grass.pending;
     expect(strip).toBeGreaterThan(0);
     expect(strip).toBeLessThan(6);
+    grass.layout(Infinity);
   });
 
   it('grows on open ground in every biome, in its own colour', () => {
@@ -83,6 +85,47 @@ describe("Bruno Simon's grass on our hills", () => {
     grass.focusOn(30, 640);
     const none = DataUtils.toHalfFloat(255);
     for (let t = 0; t < GRASS_MAP * GRASS_MAP; t++) if (grass.data[t * 4 + 3] !== none) throw new Error(`cell ${t} is stale`);
+  });
+
+  it('never passes off old ground as new when it is outrun', () => {
+    const { world, grass } = makeGrass();
+    grass.focusOn(0, 0);
+    grass.layout(Infinity);
+    // Flying 640 m, where the keys repeat, in small steps and with no turn for the job.
+    for (let z = 0; z <= 640; z += 8) grass.focusOn(0, z);
+    const check = () => {
+      let shown = 0;
+      for (let j = 1250; j < 1310; j++)
+        for (let i = -30; i < 30; i++) {
+          const t = texel(i, j) * 4;
+          if (DataUtils.fromHalfFloat(grass.data[t + 3]!) !== grassKey(i, j)) continue;
+          shown++;
+          const h = DataUtils.fromHalfFloat(grass.data[t]!) + DataUtils.fromHalfFloat(grass.data[t + 2]!);
+          expect(h).toBeCloseTo(world.height((i + 0.5) * GRASS_CELL, (j + 0.5) * GRASS_CELL), 1);
+        }
+      return shown;
+    };
+    expect(check()).toBe(0);
+    grass.layout(Infinity);
+    expect(check()).toBe(3600);
+  });
+
+  it('stands on the drawn ground, and waits where there is none', () => {
+    const world = new World(1337);
+    const field = new ChunkField(world, new Group(), new MeshBasicMaterial(), 1, 24);
+    const perlin = perlinTexture();
+    const grass = new Grass(world, new Group(), { size: 40, subdivisions: 10, shading, wind: new Wind(perlin), perlin, ground: field });
+    grass.focusOn(32, 32);
+    grass.layout(Infinity);
+    expect(grass.pending).toBeGreaterThan(0);
+    field.focus(32, 32);
+    field.build(Infinity);
+    grass.layout(Infinity);
+    expect(grass.pending).toBe(0);
+    // The formula at every corner of the mesh, and between two corners in between.
+    const s = 64 / 24;
+    expect(field.height(5 * s + 1e-4, 7 * s + 1e-4)).toBeCloseTo(world.height(5 * s, 7 * s), 2);
+    for (const j of [6, 7]) expect(field.height(5.5 * s, j * s + 1e-6)).toBeCloseTo((world.height(5 * s, j * s) + world.height(6 * s, j * s)) / 2, 2);
   });
 
   it('keys tell the 64 m squares apart, also below zero', () => {

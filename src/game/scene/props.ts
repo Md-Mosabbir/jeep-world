@@ -14,7 +14,6 @@ import { FOLIO_TREES } from "./folio-data";
 import {
   FolioFoliage,
   TREE_KINDS,
-  type InstancePool,
   type ShadingContext,
   type TreeKind,
 } from "./foliage";
@@ -22,6 +21,7 @@ import { Kit, planKit, type KitKind } from "./kit";
 import { SPECS } from "../world/biomes";
 import { planFlora } from "../world/flora";
 import { PLANTS, type PlantKind, type PlantSpec } from "../world/plants";
+import type { InstancePool, PoolView } from "./instance-pool";
 import type { Models } from "./models";
 import { blueprintSolids } from "../world/blueprint";
 import type { Solid } from "../physics/physics-world";
@@ -93,6 +93,7 @@ export class Props {
       shadows: opts.shadows,
       models: opts.models,
     });
+    this.pools = [...this.foliage.pools(), ...Object.values(this.kit.pools)];
   }
 
   /** Total instances in use, per kind. */
@@ -318,10 +319,18 @@ export class Props {
     this.owned.delete(c.key);
   }
 
-  /** Uploads changed instance buffers; call once per frame after place/release. */
-  flush(): void {
-    this.foliage.flush();
-    this.kit.flush();
+  /** Every pool: his plants, then the kit's. */
+  private readonly pools: InstancePool[];
+
+  /** Every frame, after the camera moved: draws only what can be seen. */
+  look(view: PoolView): void {
+    for (const p of this.pools) p.look(view);
+  }
+
+  /** Around the minimap's drawing: it shows everything near, also behind the camera. */
+  forMap(on: boolean): void {
+    for (const p of this.pools) p.forMap(on && p.mapped);
+    if (on) this.foliage.syncMap();
   }
 
   dispose(): void {

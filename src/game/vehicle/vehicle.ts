@@ -8,6 +8,7 @@
 import type { World } from '../scene/terrain';
 import { AIR, TurnCounter, airSpin, isTurning, type AirSticks } from '../abilities/air-control';
 import { BoostMeter } from '../abilities/boost';
+import { Dance } from '../abilities/dance';
 import { Drift } from '../abilities/drift';
 import { add, axisAngle, blend, clamp, clamp1, cross, dot, flatten, length, mul, normalize, rotate, type Quat, type V3 } from '../physics/math';
 import { GRAVITY, PhysicsWorld, STEP } from '../physics/physics-world';
@@ -23,6 +24,10 @@ const INERTIA: V3 = [0.9, 0.9, 0.42];
 const STIFFNESS = 24;
 /** Extra spring length that holds the jeep's own weight at rest. */
 const PRELOAD = GRAVITY / 4 / STIFFNESS;
+
+/** Damping as a spring stretches, and less of it while a dance pump pushes. */
+const RELAX = 3;
+const RELAX_DANCING = 0.8;
 
 const ENGINE = 9;
 const BRAKE = 16;
@@ -90,6 +95,7 @@ export class Vehicle {
   airControl = false;
   readonly boost = new BoostMeter();
   readonly drift = new Drift();
+  readonly dance = new Dance();
   readonly physics: PhysicsWorld;
 
   private readonly body: RAPIER.RigidBody;
@@ -129,7 +135,7 @@ export class Vehicle {
       this.wheels.addWheel({ x: wx, y: MOUNT_Y, z: wz }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, SUSPENSION_REST + PRELOAD, WHEEL_RADIUS);
       this.wheels.setWheelSuspensionStiffness(i, STIFFNESS);
       this.wheels.setWheelSuspensionCompression(i, 2.4);
-      this.wheels.setWheelSuspensionRelaxation(i, 3);
+      this.wheels.setWheelSuspensionRelaxation(i, RELAX);
       this.wheels.setWheelMaxSuspensionTravel(i, SUSPENSION_BUMP + PRELOAD);
       this.wheels.setWheelMaxSuspensionForce(i, 1e5);
       // Our own tyres do the gripping (see drive()).
@@ -166,6 +172,7 @@ export class Vehicle {
     this.velocity = [0, 0, 0];
     this.speed = this.airTime = this.lying = this.righting = 0;
     this.airborne = false;
+    this.dance.stop();
     this.before = this.after = p;
     this.show(0);
   }
@@ -234,14 +241,20 @@ export class Vehicle {
     const dt = STEP;
     const t = v3(this.body.translation());
     this.physics.focus(t[0], t[2]);
+    this.dance.step(dt, input.dance);
+    this.dance.lift.forEach((l, i) => {
+      this.wheels.setWheelSuspensionRestLength(i, SUSPENSION_REST + PRELOAD + l);
+      this.wheels.setWheelSuspensionRelaxation(i, this.dance.pushing(i) ? RELAX_DANCING : RELAX);
+    });
     this.wheels.updateVehicle(dt);
     let down = 0;
     for (let i = 0; i < WHEELS.length; i++) {
       this.contact[i] = this.wheels.wheelIsInContact(i);
       if (this.contact[i]) down++;
+      const longest = SUSPENSION_REST + SUSPENSION_DROOP + Math.max(0, this.dance.lift[i]!);
       this.suspension[i] = this.contact[i]
-        ? clamp(this.wheels.wheelSuspensionLength(i) ?? SUSPENSION_REST, 0.02, SUSPENSION_REST + SUSPENSION_DROOP)
-        : SUSPENSION_REST + SUSPENSION_DROOP;
+        ? clamp(this.wheels.wheelSuspensionLength(i) ?? SUSPENSION_REST, 0.02, longest)
+        : longest;
     }
     const wasUp = this.airborne;
     this.airborne = down === 0;
@@ -320,7 +333,9 @@ export class Vehicle {
     const follow = TURN_GRIP + (TURN_SLIDE - TURN_GRIP) * this.drift.amount;
     const yawNext = yaw + (turn - yaw) * Math.min(1, follow * hold * dt);
     // Hold the body to the slope, so steep banks are climbed and not flipped over.
-    const pull = cross(up, n);
+    // Dancing, it is held to the lean of its springs instead.
+    const [ahead, left] = this.dance.lean;
+    const pull = cross(up, normalize(add(add(n, nose, ahead), side, left)));
     const tip = flatten(w, n);
     w = add(add(tip, pull, HUG * hold * dt), tip, -HUG_DAMP * hold * dt);
     // Lean out of the turn a little.

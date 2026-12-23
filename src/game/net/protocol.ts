@@ -8,12 +8,12 @@ import { MAX_POINTS } from '../race/course';
 import { cleanCode, cleanName, type Player } from './identity';
 
 /** Raise this when messages or the world itself change, so old and new pages don't mix. */
-export const VERSION = 1;
+export const VERSION = 2;
 export const MAX_PLAYERS = 8;
 
-/** Sender's clock (ms), x, y, z, quaternion x y z w, steering angle, speed, boosting. */
+/** Sender's clock (ms), x, y, z, quaternion x y z w, steering angle, speed, boosting, the four springs' lengths. */
 export type Pose = readonly number[];
-export const POSE_SIZE = 11;
+export const POSE_SIZE = 15;
 
 export type Msg =
   /** "Are you there?" and its answer. */

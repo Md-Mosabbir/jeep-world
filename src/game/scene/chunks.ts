@@ -50,6 +50,19 @@ export function buildChunkGeometry(
   cz: number,
   segments: number,
 ): BufferGeometry {
+  const steps = chunkSteps(world, cx, cz, segments);
+  let s = steps.next();
+  while (!s.done) s = steps.next();
+  return s.value;
+}
+
+/** The same, stopping after every row, so the work can be spread over frames. */
+function* chunkSteps(
+  world: World,
+  cx: number,
+  cz: number,
+  segments: number,
+): Generator<void, BufferGeometry> {
   const n = segments + 1;
   const step = CHUNK_SIZE / segments;
   const x0 = cx * CHUNK_SIZE;
@@ -60,6 +73,7 @@ export function buildChunkGeometry(
   for (let j = 0; j < m; j++) {
     for (let i = 0; i < m; i++)
       h[j * m + i] = world.height(x0 + (i - 1) * step, z0 + (j - 1) * step);
+    yield;
   }
   // Lakes reaching into this chunk (usually none).
   const lakes: Lake[] = [];
@@ -146,6 +160,7 @@ export function buildChunkGeometry(
       col[k * 3 + 1] = c[1];
       col[k * 3 + 2] = c[2];
     }
+    yield;
   }
   const idx = new Uint16Array(segments * segments * 6);
   let o = 0;
@@ -233,6 +248,8 @@ export class ChunkField {
   readonly chunks = new Map<string, Chunk>();
   /** Chunks waiting for a mesh, nearest to the focus first. */
   private queue: Chunk[] = [];
+  /** The chunk being built, a few rows a run. */
+  private work: { chunk: Chunk; steps: Generator<void, BufferGeometry> } | null = null;
   private fx = Number.NaN;
   private fz = Number.NaN;
   /** Chunks built so far and dropped so far, for the soak log. */
@@ -307,6 +324,7 @@ export class ChunkField {
     this.queue = this.queue.filter(
       (c) => this.chunks.get(c.key) === c && !c.mesh,
     );
+    if (this.work && this.chunks.get(this.work.chunk.key) !== this.work.chunk) this.work = null;
     this.queue.sort((a, b) => this.dist2(a) - this.dist2(b));
   }
 
@@ -336,7 +354,7 @@ export class ChunkField {
   }
 
   get pending(): number {
-    return this.queue.length;
+    return this.queue.length + (this.work ? 1 : 0);
   }
 
   /** Built chunks that hold some lake. */
@@ -347,14 +365,25 @@ export class ChunkField {
     return n;
   }
 
-  /** Builds queued chunks, nearest first, until `count` are built or `maxMs` has passed. Returns how many. */
+  /**
+   * Builds queued chunks, nearest first, until `count` are built or `maxMs` has passed. Returns how many.
+   * One it has no time to finish goes on in the next call.
+   */
   build(count: number, maxMs = Infinity): number {
     const t0 = performance.now();
     let done = 0;
-    while (done < count && this.queue.length > 0) {
-      const c = this.queue.shift()!;
-      if (this.chunks.get(c.key) !== c || c.mesh) continue;
-      const g = buildChunkGeometry(this.world, c.cx, c.cz, this.segments);
+    while (done < count && this.pending > 0) {
+      if (!this.work) {
+        const next = this.queue.shift()!;
+        if (this.chunks.get(next.key) !== next || next.mesh) continue;
+        this.work = { chunk: next, steps: chunkSteps(this.world, next.cx, next.cz, this.segments) };
+      }
+      const { chunk: c, steps } = this.work;
+      let s = steps.next();
+      while (!s.done && performance.now() - t0 < maxMs) s = steps.next();
+      if (!s.done) break;
+      this.work = null;
+      const g = s.value;
       for (let k = 0; k < this.extraBuilds; k++) {
         const copy = buildChunkGeometry(this.world, c.cx, c.cz, this.segments);
         (copy.userData.water as BufferGeometry | null)?.dispose();
@@ -396,6 +425,47 @@ export class ChunkField {
         least = Math.min(least, dx * dx + dz * dz);
       }
     return Math.sqrt(least);
+  }
+
+  /** Up component of the drawn ground's normal at the nearest corner, or null where no chunk is built. */
+  normalY(x: number, z: number): number | null {
+    const g = this.geometryAt(x, z);
+    if (!g) return null;
+    const n = this.segments + 1;
+    const i = Math.round((x / CHUNK_SIZE - Math.floor(x / CHUNK_SIZE)) * this.segments);
+    const j = Math.round((z / CHUNK_SIZE - Math.floor(z / CHUNK_SIZE)) * this.segments);
+    return g.getAttribute("normal").array[(j * n + i) * 3 + 1]!;
+  }
+
+  /** Height of the drawn ground, on its own triangles. Only where a chunk is built. */
+  height(x: number, z: number): number {
+    const g = this.geometryAt(x, z);
+    if (!g) return this.world.height(x, z);
+    const n = this.segments + 1;
+    const u = (x / CHUNK_SIZE - Math.floor(x / CHUNK_SIZE)) * this.segments;
+    const v = (z / CHUNK_SIZE - Math.floor(z / CHUNK_SIZE)) * this.segments;
+    const i = Math.min(this.segments - 1, Math.floor(u));
+    const j = Math.min(this.segments - 1, Math.floor(v));
+    const p = g.getAttribute("position").array;
+    const at = (di: number, dj: number) => p[((j + dj) * n + i + di) * 3 + 1]!;
+    const [fu, fv] = [u - i, v - j];
+    const [a, b, c, d] = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
+    // The diagonal turns from square to square, as in buildChunkGeometry.
+    if ((i + j) % 2 === 0)
+      return fu + fv < 1 ? a + (b - a) * fu + (c - a) * fv : d + (c - d) * (1 - fu) + (b - d) * (1 - fv);
+    return fu < fv ? a + (c - a) * fv + (d - c) * fu : a + (b - a) * fu + (d - b) * fv;
+  }
+
+  /** The last answer: neighbouring spots mostly ask for the same chunk. */
+  private last: { cx: number; cz: number; now: number; geometry: BufferGeometry | undefined } = { cx: 0, cz: 0, now: -1, geometry: undefined };
+
+  private geometryAt(x: number, z: number): BufferGeometry | undefined {
+    const cx = Math.floor(x / CHUNK_SIZE);
+    const cz = Math.floor(z / CHUNK_SIZE);
+    const l = this.last;
+    const now = this.built + this.dropped;
+    if (l.cx !== cx || l.cz !== cz || l.now !== now) this.last = { cx, cz, now, geometry: this.chunks.get(chunkKey(cx, cz))?.mesh?.geometry };
+    return this.last.geometry;
   }
 
   /** Whether the chunk under (x, z) has a mesh yet. */

@@ -5,7 +5,8 @@
 import { DoubleSide, type MeshLambertNodeMaterial, type Node } from 'three/webgpu';
 import { Fn, attribute, faceDirection, fract, int, luminance, mix, normalGeometry, normalLocal, normalWorld, positionLocal, sin, step, texture, uv, varying, vec3 } from 'three/tsl';
 import type { PlantSpec } from '../world/plants';
-import { defaultMaterial, type InstancePool } from './foliage';
+import { defaultMaterial } from './foliage';
+import type { InstancePool } from './instance-pool';
 import { yaw, type KitOptions } from './kit';
 import { linear } from './palette';
 

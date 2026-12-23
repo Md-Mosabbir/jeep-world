@@ -1,3 +1,5 @@
+import type { Moves } from '../abilities/dance';
+
 /** What the driver is asking for, from keys, touch, the autopilot or a test. */
 export interface DriveInput {
   /** -1 (reverse) .. 1 (full throttle). In the air: nose up .. nose down. */
@@ -16,4 +18,6 @@ export interface DriveInput {
   roll?: number;
   /** Jumps once per press. */
   jump?: boolean;
+  /** Pumps the springs up and down, like a lowrider. */
+  dance?: Moves;
 }

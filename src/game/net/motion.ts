@@ -75,6 +75,8 @@ export class Motion {
     this.last = now;
     s.wheelSpin += (mix(9) / WHEEL_RADIUS) * dt;
     s.boosting = b[10]! > 0;
+    // Kept to what a spring can do, whatever was sent.
+    s.suspension = [11, 12, 13, 14].map(i => Math.min(1, Math.max(0, mix(i))));
     return s;
   }
 }
