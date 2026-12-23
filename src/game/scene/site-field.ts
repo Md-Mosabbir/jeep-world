@@ -6,9 +6,11 @@ import { BufferAttribute, BufferGeometry, Mesh, type Group, type Node } from 'th
 import { attribute } from 'three/tsl';
 import type { Solid } from '../physics/physics-world';
 import { mixColour } from '../world/biomes';
+import { axisAngle, rotate } from '../physics/math';
 import { blueprintSolids } from '../world/blueprint';
 import { CAVE, CAVE_CELL, ROOF, STRUCTURE_CELL, caveFloor, cavePoint, type Cave } from '../world/sites';
-import { STRUCTURES } from '../world/structures';
+import { PLANTS, type PlantSpec } from '../world/plants';
+import { STRUCTURES, type StructureSpec } from '../world/structures';
 import { CHUNK_SIZE, type Chunk } from './chunks';
 import { defaultMaterial, type InstancePool, type ShadingContext } from './foliage';
 import { hash2 } from './hash';
@@ -101,6 +103,13 @@ export class SiteField {
       this.stand(own, s.kind, s.x, s.level, s.z, 1, s.yaw);
       for (const part of blueprintSolids(STRUCTURES[s.kind].parts, [s.x, s.level, s.z], s.yaw))
         own.solids.push(this.addSolid(part));
+      for (const p of (STRUCTURES[s.kind] as StructureSpec).plants ?? []) {
+        const [dx, , dz] = rotate(axisAngle([0, 1, 0], s.yaw), [p.x, 0, p.z]);
+        const { solid, size = 1 }: PlantSpec = PLANTS[p.kind];
+        this.stand(own, p.kind, s.x + dx, s.level, s.z + dz, p.scale, p.yaw);
+        for (const part of blueprintSolids(solid ?? [], [s.x + dx, s.level, s.z + dz], p.yaw, p.scale * size))
+          own.solids.push(this.addSolid(part));
+      }
     }
     for (const cave of this.world.sites.cavesNear(x, z, CAVE_CELL / 2)) if (mine(cave)) this.roof(own, cave);
   }
@@ -133,7 +142,7 @@ export class SiteField {
       const t = 0.04 + (0.92 * k) / 21;
       const mouth = k < 2 || k > 19;
       const [x, z] = cavePoint(cave, t, (k % 2 ? 1 : -1) * (mouth ? CAVE.reach + 1 : CAVE.half));
-      this.stand(own, 'crystal', x, this.world.height(x, z), z, mouth ? 2 : 0.8 + 0.7 * hash2(k, Math.round(cave.x), 3), k * 1.7);
+      this.stand(own, k % 3 ? 'crystals' : 'roseCrystals', x, this.world.height(x, z), z, mouth ? 2 : 0.8 + 0.7 * hash2(k, Math.round(cave.x), 3), k * 1.7);
     }
   }
 

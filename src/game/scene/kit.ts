@@ -20,33 +20,27 @@ import {
   ConeGeometry,
   CylinderGeometry,
   DodecahedronGeometry,
-  DoubleSide,
   IcosahedronGeometry,
-  OctahedronGeometry,
   SphereGeometry,
   TorusGeometry,
-  Vector3,
   type Group,
   type Node,
 } from "three/webgpu";
 import {
   Fn,
-  abs,
   attribute,
   cos,
-  float,
-  fract,
-  mix,
   normalLocal,
   positionLocal,
-  pow,
   sin,
-  step,
   vec3,
 } from "three/tsl";
 import { Builder, at } from "./builder";
-import { PLANTS, type PlantKind } from "../world/plants";
-import { STRUCTURES, STRUCTURE_KINDS, type StructureKind } from "../world/structures";
+import { PLANTS, PLANT_KINDS, type PlantKind, type PlantSpec } from "../world/plants";
+import type { Models } from "./models";
+import type { Town } from "./town";
+import { plantMaterial } from "./plant-material";
+import { MARKET, STRUCTURES, STRUCTURE_KINDS, WINDMILL, type StructureKind } from "../world/structures";
 import { blueprintGeometry } from "../world/blueprint";
 import {
   defaultMaterial,
@@ -91,8 +85,6 @@ function seeded(seed: number): () => number {
 const WOOD = C(0x9a6b45);
 const WOOD_DARK = C(0x6e4a2f);
 const WOOD_CUT = C(0xe3c48f);
-const BASALT = [C(0x555b68), C(0x5f6573), C(0x4c5260)];
-const BASALT_TOP = C(0xa6a8b0);
 const MOSS = C(0x8f9d45);
 const STONE = C(0xb3a898);
 const STONE_DARK = C(0x9a9184);
@@ -106,13 +98,6 @@ const IRON = C(0x3a3a3c);
 const WALL = C(0xf1e7d4);
 const ROOF = C(0xc8553d);
 const SAIL = C(0xf6efdf);
-const STEM = C(0x6c8f2e);
-const CAP_RED = C(0xd9483b);
-const CAP_TAN = C(0xd7a86e);
-const CREAM = C(0xf3e6cb);
-const PETAL = C(0xffffff);
-const EYE = C(0xffc93c);
-const STEM_DARK = C(0x4f7a2a);
 const BENCH = C(0xb5703f);
 const BENCH_TOP = C(0xc9864f);
 const BRICKS = [C(0xb5523b), C(0xc4634a), C(0xa3462f)];
@@ -139,71 +124,12 @@ const CHIP = C(0x4a2c1d);
 const TURBINE = C(0xf4f2ee);
 const TURBINE_SHADE = C(0xd9d6d0);
 const STRIPE = C(0xd8352a);
-const CONCRETE = C(0xc9c2b6);
 const CONCRETE_DARK = C(0x9d978c);
-const TURF = C(0x9fb54a);
-const EARTH = C(0x8a6a45);
 const STEEL = C(0x6d7178);
 const SIGN = C(0xfbf7ef);
 const INK = C(0x222222);
 
 // ------------------------------------------------------------------ shapes
-
-/** Basalt: hexagonal columns on a hex grid, tallest in the middle, stepping down. */
-export function basaltGeometry(seed: number): BufferGeometry {
-  const r = seeded(seed);
-  const b = new Builder();
-  const rad = 0.52;
-  const w = rad * Math.sqrt(3); // flat-to-flat spacing
-  const R = 3;
-  for (let q = -R; q <= R; q++) {
-    for (let s = -R; s <= R; s++) {
-      const t = -q - s;
-      const ring = Math.max(Math.abs(q), Math.abs(s), Math.abs(t));
-      if (ring > R) continue;
-      if (ring === R && r() < 0.45) continue;
-      const x = w * (q + s / 2);
-      const z = s * w * (Math.sqrt(3) / 2);
-      const k = 1 - ring / (R + 0.6);
-      const h = 0.35 + 3.4 * k * k * (0.8 + 0.4 * r());
-      const below = 1.2;
-      const side = BASALT[Math.floor(r() * BASALT.length)]!;
-      const top = r() < 0.18 ? MOSS : BASALT_TOP;
-      const rr = rad * (0.93 + 0.05 * r());
-      // A few columns broken in two, with a thin gap.
-      if (h > 1.6 && r() < 0.25) {
-        const cut = h * (0.45 + 0.2 * r());
-        b.add(
-          new CylinderGeometry(rr, rr, cut + below, 6),
-          at(x, (cut - below) / 2, z, 0, Math.PI / 6 + r() * 0.1),
-          side,
-          { top: BASALT_TOP },
-        );
-        b.add(
-          new CylinderGeometry(rr * 0.97, rr * 0.97, h - cut - 0.05, 6),
-          at(
-            x,
-            cut + 0.05 + (h - cut - 0.05) / 2,
-            z,
-            (r() - 0.5) * 0.06,
-            Math.PI / 6 + r() * 0.2,
-            (r() - 0.5) * 0.06,
-          ),
-          side,
-          { top },
-        );
-      } else {
-        b.add(
-          new CylinderGeometry(rr, rr, h + below, 6),
-          at(x, (h - below) / 2, z, 0, Math.PI / 6 + (r() - 0.5) * 0.12),
-          side,
-          { top },
-        );
-      }
-    }
-  }
-  return b.build();
-}
 
 /** One 2.5 m length of rail fence along local z: two posts, two rails. */
 export function fenceGeometry(): BufferGeometry {
@@ -413,7 +339,7 @@ export function stonesGeometry(): BufferGeometry {
 }
 
 /** The hub of the windmill's sails in its own space (sails turn about local z there). */
-export const WINDMILL_HUB = [0, 6.1, 1.05] as const;
+export const WINDMILL_HUB = [0, 6.1, 1.75] as const;
 
 /** A little windmill: a tapered round tower, a red cap, four sails that turn. */
 export function windmillGeometry(): BufferGeometry {
@@ -458,160 +384,6 @@ export function windmillGeometry(): BufferGeometry {
       ),
       SAIL,
       { spin: 1 },
-    );
-  }
-  return b.build();
-}
-
-/** Mushrooms at a tree's foot: pale stems, red or tan caps. */
-export function mushroomGeometry(seed: number): BufferGeometry {
-  const b = new Builder();
-  const r = seeded(seed);
-  const n = 3 + Math.floor(r() * 3);
-  for (let i = 0; i < n; i++) {
-    const a = r() * Math.PI * 2;
-    const d = 0.12 + r() * 0.3;
-    const h = 0.12 + r() * 0.2;
-    const x = Math.cos(a) * d;
-    const z = Math.sin(a) * d;
-    b.add(new CylinderGeometry(0.035, 0.05, h, 6), at(x, h / 2, z), CREAM);
-    const cap = 0.1 + r() * 0.08;
-    b.add(
-      new SphereGeometry(cap, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2),
-      at(x, h - 0.01, z, (r() - 0.5) * 0.3, 0, (r() - 0.5) * 0.3, 1, 0.75, 1),
-      seed % 2 ? CAP_RED : CAP_TAN,
-    );
-  }
-  return b.build();
-}
-
-/** A patch of small flowers in two colours, on stems (Bruno's are white; these add colour). */
-export function flowerPatchGeometry(
-  seed: number,
-  colours: readonly RGB[],
-): BufferGeometry {
-  const b = new Builder();
-  const r = seeded(seed);
-  for (let i = 0; i < 14; i++) {
-    const a = r() * Math.PI * 2;
-    const d = Math.sqrt(r()) * 1.3;
-    const x = Math.cos(a) * d;
-    const z = Math.sin(a) * d;
-    const h = 0.3 + r() * 0.32;
-    b.add(new BoxGeometry(0.025, h, 0.025), at(x, h / 2, z), STEM);
-    b.add(
-      new IcosahedronGeometry(0.1, 0),
-      at(x, h + 0.02, z, r(), r(), r(), 1, 0.55, 1),
-      colours[i % colours.length]!,
-      { top: colours[i % colours.length] },
-    );
-    if (r() < 0.5)
-      b.add(
-        new BoxGeometry(0.12, 0.015, 0.05),
-        at(x, h * 0.45, z, 0, r() * 6, 0.3),
-        STEM,
-      );
-  }
-  return b.build();
-}
-
-/**
- * A meadow patch of flowers in every colour: each head gets its own `tag`, and
- * the shader picks a colour for it from the patch's place in the world, so no
- * two patches match. Daisy heads (a ring of petals round a yellow eye) and
- * little cups, on stems with a leaf or two.
- */
-export function flowerMixGeometry(seed: number): BufferGeometry {
-  const b = new Builder();
-  const r = seeded(seed);
-  for (let i = 0; i < 15; i++) {
-    const a = r() * Math.PI * 2;
-    const d = Math.sqrt(r()) * 1.5;
-    const x = Math.cos(a) * d;
-    const z = Math.sin(a) * d;
-    const h = 0.34 + r() * 0.46;
-    const tag = i + 1;
-    const tilt = (r() - 0.5) * 0.5;
-    b.add(
-      new BoxGeometry(0.022, h, 0.022),
-      at(x, h / 2, z, tilt * 0.3, 0, tilt * 0.3),
-      STEM,
-    );
-    if (r() < 0.55) {
-      // Daisy: a five-sided flat head round an eye.
-      b.add(
-        new CylinderGeometry(0.13, 0.1, 0.025, 5),
-        at(x, h + 0.01, z, (r() - 0.5) * 0.4, r() * 6, (r() - 0.5) * 0.4),
-        PETAL,
-        { tag },
-      );
-      b.add(
-        new OctahedronGeometry(0.045, 0),
-        at(x, h + 0.035, z, 0, 0, 0, 1, 0.6, 1),
-        EYE,
-      );
-    } else {
-      // A cup, open to the sky.
-      b.add(
-        new ConeGeometry(0.1, 0.17, 6, 1, true),
-        at(x, h + 0.08, z, Math.PI),
-        PETAL,
-        { tag },
-      );
-      b.add(new OctahedronGeometry(0.03, 0), at(x, h + 0.03, z), EYE);
-    }
-    if (r() < 0.6)
-      b.add(
-        new BoxGeometry(0.11, 0.012, 0.045),
-        at(x + 0.04, h * 0.4, z, 0, r() * 6, 0.35),
-        STEM,
-      );
-  }
-  return b.build();
-}
-
-/**
- * Glowing flowers: tall, thin stems bowing under round bulbs that glow (a
- * little by day, brightly at night), in colours picked per bulb like the
- * meadow flowers. In the spirit of the luminous plants of Over the Hill (Funselektor).
- */
-export function glowFlowerGeometry(seed: number): BufferGeometry {
-  const b = new Builder();
-  const r = seeded(seed);
-  for (let i = 0; i < 9; i++) {
-    const a = r() * Math.PI * 2;
-    const d = Math.sqrt(r()) * 1.1;
-    const x = Math.cos(a) * d;
-    const z = Math.sin(a) * d;
-    const h = 0.65 + r() * 0.6;
-    const lean = 0.12 + r() * 0.15;
-    const tag = i + 1;
-    // A stem in two pieces, the top one bent over.
-    b.add(new BoxGeometry(0.03, h * 0.6, 0.03), at(x, h * 0.3, z), STEM_DARK);
-    const tx = x + Math.cos(a) * lean;
-    const tz = z + Math.sin(a) * lean;
-    b.add(
-      new BoxGeometry(0.026, h * 0.45, 0.026),
-      at(
-        (x + tx) / 2,
-        h * 0.8,
-        (z + tz) / 2,
-        Math.sin(a) * 0.5,
-        0,
-        -Math.cos(a) * 0.5,
-      ),
-      STEM_DARK,
-    );
-    b.add(
-      new IcosahedronGeometry(0.13 + r() * 0.06, 0),
-      at(tx, h + 0.02, tz, r(), r(), r(), 1, 1.15, 1),
-      PETAL,
-      { tag, glow: 1 },
-    );
-    b.add(
-      new BoxGeometry(0.18, 0.014, 0.07),
-      at(x, h * 0.25, z, 0, r() * 6, 0.4),
-      STEM_DARK,
     );
   }
   return b.build();
@@ -1065,17 +837,9 @@ export function gantryGeometry(): BufferGeometry {
   return b.build();
 }
 
-export const FLOWER_PALETTES = {
-  pink: [C(0xff8fb3), C(0xffc2d4)],
-  gold: [C(0xffd23f), C(0xff9f43)],
-  lilac: [C(0xb48cff), C(0xffffff)],
-} as const;
-
 // ------------------------------------------------------------------ the kit
 
 export const KIT_KINDS = [
-  "basalt",
-  "basaltWide",
   "fence",
   "log",
   "stump",
@@ -1084,13 +848,6 @@ export const KIT_KINDS = [
   "lamp",
   "stones",
   "windmill",
-  "mushrooms",
-  "flowersPink",
-  "flowersGold",
-  "flowersLilac",
-  "flowersMix",
-  "flowersMixTall",
-  "flowersGlow",
   "bench",
   "bricks",
   "crates",
@@ -1117,7 +874,6 @@ export const FUN_KINDS = [
 ] as const satisfies readonly KitKind[];
 export type KitKind = (typeof KIT_KINDS)[number] | PlantKind | StructureKind;
 /** Biome plants and structures, made from blueprints (see src/game/world). */
-export const PLANT_KINDS = Object.keys(PLANTS) as PlantKind[];
 export const ALL_KINDS: readonly KitKind[] = [...KIT_KINDS, ...PLANT_KINDS, ...STRUCTURE_KINDS];
 /** The kinds the "landmarks" job places (see planLandmarks); the "props" job places the rest. */
 export const LANDMARK_KINDS = [
@@ -1129,11 +885,11 @@ export const LANDMARK_KINDS = [
 export type LandmarkKind = (typeof LANDMARK_KINDS)[number];
 
 interface KindSpec {
-  geometry: () => BufferGeometry;
+  /** Built here, or a downloaded plant. */
+  geometry?: (town: Town | null) => BufferGeometry;
+  plant?: PlantSpec;
   /** Instances per chunk the pool is sized for. */
   perChunk: number;
-  /** How much the wind bends it at 1 m up (flowers). */
-  sway?: number;
   /** Its `spin` vertices turn about this point (in its own space) around local z, at `rate` x the wind's clock. */
   spins?: { hub: readonly [number, number, number]; rate: number };
   /** Whether its `glow` only shows at night (lamps, embers) or always. */
@@ -1142,41 +898,22 @@ interface KindSpec {
   glowAlways?: boolean;
   /** How much brighter than lit a glowing face gets (default 1.8). */
   glowGain?: number;
-  /** Tagged parts (flower heads) get a colour picked from their place in the world. */
-  randomColour?: boolean;
   shadows?: boolean;
 }
-
-/** Room for a whole view full of one biome: 64 squares of 8 m, times the chance on each. */
-const PLANTS_PER_CHUNK: Record<PlantKind, number> = {
-  cactus: 6,
-  deadTree: 4,
-  pine: 13,
-  iceSpike: 1.6,
-  hoodoo: 2.6,
-  bigMushroom: 7,
-  crystal: 1.5,
-};
 
 const KINDS: Record<KitKind, KindSpec> = {
   ...(Object.fromEntries(
     PLANT_KINDS.map((kind) => [
       kind,
-      { geometry: () => blueprintGeometry(PLANTS[kind]), perChunk: PLANTS_PER_CHUNK[kind], shadows: true, glowAlways: true },
+      { plant: PLANTS[kind] as PlantSpec, perChunk: PLANTS[kind].perChunk, shadows: (PLANTS[kind] as PlantSpec).shadows === true },
     ]),
   ) as Record<PlantKind, KindSpec>),
   ...(Object.fromEntries(
     STRUCTURE_KINDS.map((kind) => [
       kind,
-      { geometry: () => blueprintGeometry(STRUCTURES[kind].parts), perChunk: 0.12, shadows: true, glowAlways: true },
+      { geometry: (town: Town | null) => blueprintGeometry(STRUCTURES[kind].parts, town), perChunk: 0.12, shadows: true, glowAlways: true },
     ]),
   ) as Record<StructureKind, KindSpec>),
-  basalt: { geometry: () => basaltGeometry(11), perChunk: 0.6, shadows: true },
-  basaltWide: {
-    geometry: () => basaltGeometry(29),
-    perChunk: 0.6,
-    shadows: true,
-  },
   fence: { geometry: fenceGeometry, perChunk: 26, shadows: true },
   log: { geometry: logGeometry, perChunk: 4, shadows: true },
   stump: { geometry: stumpGeometry, perChunk: 4, shadows: true },
@@ -1195,46 +932,10 @@ const KINDS: Record<KitKind, KindSpec> = {
   },
   stones: { geometry: stonesGeometry, perChunk: 0.4, shadows: true },
   windmill: {
-    geometry: windmillGeometry,
+    geometry: (town) => (town ? blueprintGeometry(WINDMILL, town) : windmillGeometry()),
     perChunk: 0.3,
     spins: { hub: WINDMILL_HUB, rate: -0.6 },
     shadows: true,
-  },
-  mushrooms: { geometry: () => mushroomGeometry(3), perChunk: 8 },
-  flowersPink: {
-    geometry: () => flowerPatchGeometry(5, FLOWER_PALETTES.pink),
-    perChunk: 6,
-    sway: 1,
-  },
-  flowersGold: {
-    geometry: () => flowerPatchGeometry(9, FLOWER_PALETTES.gold),
-    perChunk: 6,
-    sway: 1,
-  },
-  flowersLilac: {
-    geometry: () => flowerPatchGeometry(13, FLOWER_PALETTES.lilac),
-    perChunk: 6,
-    sway: 1,
-  },
-  flowersMix: {
-    geometry: () => flowerMixGeometry(17),
-    perChunk: 9,
-    sway: 1,
-    randomColour: true,
-  },
-  flowersMixTall: {
-    geometry: () => flowerMixGeometry(23),
-    perChunk: 9,
-    sway: 1.2,
-    randomColour: true,
-  },
-  flowersGlow: {
-    geometry: () => glowFlowerGeometry(31),
-    perChunk: 8,
-    sway: 1.3,
-    randomColour: true,
-    glowAlways: true,
-    glowGain: 4,
   },
   bench: { geometry: benchGeometry, perChunk: 0.4, shadows: true },
   bricks: { geometry: bricksGeometry, perChunk: 0.4, shadows: true },
@@ -1254,7 +955,7 @@ const KINDS: Record<KitKind, KindSpec> = {
     glowGain: 2.6,
     shadows: true,
   },
-  stand: { geometry: standGeometry, perChunk: 0.4, shadows: true },
+  stand: { geometry: (town) => (town ? blueprintGeometry(MARKET, town) : standGeometry()), perChunk: 0.4, shadows: true },
   turbine: {
     geometry: turbineGeometry,
     perChunk: 1.2,
@@ -1284,9 +985,11 @@ export interface KitOptions {
   maxChunks: number;
   density: number;
   shadows: boolean;
+  /** The downloaded plants and rocks. */
+  models: Models | null;
 }
 
-function yaw(p: Node<"vec3">, a: Node<"float">): Node<"vec3"> {
+export function yaw(p: Node<"vec3">, a: Node<"float">): Node<"vec3"> {
   const c = cos(a);
   const s = sin(a);
   return vec3(
@@ -1306,8 +1009,12 @@ export class Kit {
       const cap =
         Math.ceil(spec.perChunk * opts.maxChunks * Math.max(1, opts.density)) +
         4;
-      const pool = new InstancePool(spec.geometry(), cap);
-      pool.mesh.material = this.material(opts, pool, spec);
+      const { plant } = spec;
+      const shape = plant ? opts.models?.shapes[plant.model].clone() : spec.geometry!(opts.models?.town ?? null);
+      const pool = new InstancePool(shape ?? new BufferGeometry(), cap);
+      pool.mesh.material = plant ? this.track(plantMaterial(opts, pool, plant)) : this.material(opts, pool, spec);
+      // Without the files (or, in tests, without a browser) there is nothing to draw it with.
+      pool.mesh.visible = !plant || !!opts.models?.texture;
       pool.mesh.castShadow = opts.shadows && spec.shadows === true;
       pool.mesh.receiveShadow = true;
       group.add(pool.mesh);
@@ -1315,31 +1022,16 @@ export class Kit {
     }
   }
 
+  private track<M extends { dispose(): void }>(m: M): M {
+    this.materials.push(m);
+    return m;
+  }
+
   private material(o: KitOptions, pool: InstancePool, spec: KindSpec) {
     const inst = pool.instNode();
     const extra = pool.extraNode();
     const glow = attribute<"float">("glow", "float");
-    let colour: Node<"vec3"> = attribute<"vec3">("color", "vec3");
-    if (spec.randomColour) {
-      // A colour per head from where the patch stands and which head it is: a random hue,
-      // mostly strong, sometimes pastel, turned from sRGB to the linear colour the material wants.
-      const tag = attribute<"float">("tag", "float");
-      const seed = inst.x
-        .mul(12.9898)
-        .add(inst.z.mul(78.233))
-        .add(tag.mul(37.719));
-      const hue = fract(sin(seed).mul(43758.5453));
-      const sat = fract(hue.mul(7.13)).mul(0.45).add(0.5);
-      const rgb = abs(
-        fract(vec3(hue).add(vec3(1, 2 / 3, 1 / 3)))
-          .mul(6)
-          .sub(3),
-      )
-        .sub(1)
-        .clamp(0, 1);
-      const picked = pow(mix(vec3(1, 1, 1), rgb, sat), vec3(2.2, 2.2, 2.2));
-      colour = mix(colour, picked, step(0.5, tag)) as unknown as Node<"vec3">;
-    }
+    const colour: Node<"vec3"> = attribute<"vec3">("color", "vec3");
     const glowNode = spec.glowAtNight
       ? glow.mul(o.night.mul(0.9).add(0.12))
       : spec.glowAlways
@@ -1348,7 +1040,6 @@ export class Kit {
     const m = defaultMaterial(o.ctx, {
       colorNode: colour,
       groundY: extra.y,
-      ...(spec.sway ? { side: DoubleSide } : {}),
       ...(glowNode ? { glowNode: glowNode as unknown as Node<"float"> } : {}),
       ...(spec.glowGain ? { glowGain: spec.glowGain } : {}),
     });
@@ -1376,19 +1067,9 @@ export class Kit {
         );
       }
       normalLocal.assign(yaw(n, extra.x));
-      const world = inst.xyz.add(yaw(p, extra.x).mul(inst.w)).toVar();
-      if (spec.sway) {
-        const wind = o.wind.offset(world.xz);
-        world.addAssign(
-          vec3(wind.x, 0, wind.y).mul(p.y.clamp(0, 1).mul(spec.sway)),
-        );
-      }
+      const world = inst.xyz.add(yaw(p, extra.x).mul(inst.w));
       return world;
     })();
-    if (spec.sway)
-      m.receivedShadowPositionNode = positionLocal.add(
-        o.ctx.lightDir.mul(0.25),
-      );
     this.materials.push(m);
     return m;
   }
@@ -1696,17 +1377,6 @@ function planEverything(
   // Small things on an 8 m grid.
   const cell = 8;
   const cells = size / cell;
-  // Flowers of every kind: the meadow mixes, the three two-colour patches and the glowing ones.
-  const flowers: KitKind[] = [
-    "flowersMix",
-    "flowersMixTall",
-    "flowersMix",
-    "flowersPink",
-    "flowersGold",
-    "flowersLilac",
-    "flowersGlow",
-    "flowersGlow",
-  ];
   for (let j = 0; j < cells; j++) {
     for (let i = 0; i < cells; i++) {
       const gx = cx * cells + i;
@@ -1718,25 +1388,7 @@ function planEverything(
       const fo = world.forest(x, z);
       const ny = world.normalY(x, z, 1.5);
       const ground = world.ground(x, z, ny);
-      if (ground === "grass" && fo < 0.5 && r(3) < 0.15 * density) {
-        out.push({
-          kind: flowers[Math.floor(r(4) * flowers.length)]!,
-          x,
-          z,
-          sink: 0,
-          scale: 0.95 + 0.55 * r(5),
-          yaw: r(6) * Math.PI * 2,
-        });
-      } else if (fo > 0.5 && ny > 0.85 && r(7) < 0.05 * density) {
-        out.push({
-          kind: "mushrooms",
-          x,
-          z,
-          sink: 0.02,
-          scale: 0.9 + 0.6 * r(8),
-          yaw: r(9) * Math.PI * 2,
-        });
-      } else if (
+      if (
         fo > 0.42 &&
         fo < 0.72 &&
         ny > 0.85 &&
@@ -1768,35 +1420,6 @@ function planEverything(
       }
     }
   }
-  // More flowers along the verges, where they are seen from the road: a 4 m grid in a band
-  // 6 to 15 m out on each side.
-  for (let z = Math.ceil(z0 / 4) * 4; z < z0 + size; z += 4) {
-    for (const side of [-1, 1]) {
-      for (let k = 0; k < 3; k++) {
-        const r = (n: number) =>
-          hash2(Math.round(z / 4) * 7 + k, side, world.seed + 8111 + n * 409);
-        if (r(1) > 0.2 * density) continue;
-        const x = world.roadX(z) + side * (6 + k * 3 + r(2) * 3);
-        const zz = z + r(3) * 4;
-        if (!inside(x, zz) || !dry(x, zz) || world.forest(x, zz) > 0.6)
-          continue;
-        // Close to the road two patches in five glow, so the drive at night is lit by them.
-        const kind =
-          r(7) < 0.4
-            ? "flowersGlow"
-            : flowers[Math.floor(r(4) * flowers.length)]!;
-        out.push({
-          kind,
-          x,
-          z: zz,
-          sink: 0,
-          scale: 0.95 + 0.55 * r(5),
-          yaw: r(6) * Math.PI * 2,
-        });
-      }
-    }
-  }
-
   // Now and then a fun spot near the road, facing it: a bench, bricks, crates, bowling pins,
   // cones, an outhouse, lanterns or a cookie stand.
   if (h(42) < 0.8) {
@@ -1831,10 +1454,7 @@ function planEverything(
 }
 
 /** Soft green-country things that would look lost in sand or snow. */
-const MEADOW_ONLY = new Set<KitKind>([
-  "hay", "log", "stump", "mushrooms", "windmill",
-  "flowersPink", "flowersGold", "flowersLilac", "flowersMix", "flowersMixTall", "flowersGlow",
-]);
+const MEADOW_ONLY = new Set<KitKind>(["hay", "log", "stump", "windmill"]);
 
 /** Where the kit's props go on one chunk, leaving out what doesn't suit the biome. */
 export function planKit(world: World, cx: number, cz: number, size: number, density: number): Placement[] {

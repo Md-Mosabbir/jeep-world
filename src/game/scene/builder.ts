@@ -27,10 +27,12 @@ export class Builder {
   private readonly c = new Vector3();
   private readonly n = new Vector3();
 
-  add(g: BufferGeometry, m: Matrix4, colour: RGB, o: PartOpts = {}): this {
+  /** With `colour` null the shape's own colours are kept. */
+  add(g: BufferGeometry, m: Matrix4, colour: RGB | null, o: PartOpts = {}): this {
     const geo = g.index ? g.toNonIndexed() : g;
     geo.applyMatrix4(m);
     const p = geo.getAttribute("position");
+    const own = colour ? null : geo.getAttribute("color");
     for (let i = 0; i < p.count; i += 3) {
       this.a.fromBufferAttribute(p, i);
       this.b.fromBufferAttribute(p, i + 1);
@@ -40,9 +42,10 @@ export class Builder {
         .cross(this.b.clone().sub(this.a).negate())
         .normalize();
       const rgb = o.top && Math.abs(this.n.y) > 0.7 ? o.top : colour;
-      for (const v of [this.a, this.b, this.c]) {
+      for (const [k, v] of [this.a, this.b, this.c].entries()) {
         this.pos.push(v.x, v.y, v.z);
-        this.col.push(rgb[0], rgb[1], rgb[2]);
+        if (rgb) this.col.push(rgb[0], rgb[1], rgb[2]);
+        else this.col.push(own!.getX(i + k), own!.getY(i + k), own!.getZ(i + k));
         this.glow.push(o.glow ?? 0);
         this.spin.push(o.spin ?? 0);
         this.tag.push(o.tag ?? 0);

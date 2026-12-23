@@ -47,8 +47,7 @@ folio-2025, and include material taken from it:
   `Physics/PhysicsVehicle.js` and `Player.js`: when the car lies on its side
   or roof for a moment, an upward impulse plus a turn about its long axis
   puts it back on its wheels (`flip.jump`). Its wheel radius and suspension
-  travel are taken from his settings; the rigid-body maths is our own (no
-  physics engine).
+  travel are taken from his settings; the physics runs on Rapier.
 - `src/game/scene/chunks.ts` and the terrain material in
   `src/game/scene/index.ts` use his floor (`World/Floor.js`) and the grass
   and dirt colours from `World/Terrain.js`.
@@ -56,7 +55,10 @@ folio-2025, and include material taken from it:
 - `src/game/scene/daycycle.ts` ports the idea of his
   `Cycles/DayCycles.js`: four presets (day, dusk, night, dawn) blended by the
   time of day, with his light colours, light strengths and shadow colours
-  (dusk and night lifted a little). The sky, horizon and fog colours are ours.
+  (dusk and night lifted a little). The sky colours are ours.
+- `src/game/scene/fog.ts` ports his `Fog.js` (distance fog whose colour blends
+  between two across the screen), with the fog colours and distances of his day
+  presets in `daycycle.ts`; the night fog starts further out than his.
 - `src/game/scene/fireflies.ts` ports the fireflies from his
   `World/PoleLights.js`: small camera-facing discs with his orange emissive
   radial gradient (`Materials.js`, `createEmissiveGradient`) and his sine
@@ -123,6 +125,24 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Downloaded models
+
+All of these are CC0 1.0 (public domain), so credit is not required; thank you
+all the same. `tools/plants/build.mjs` slims them down and packs them into
+`plants.bin`, `plants.webp` and `town.bin` in `src/game/scene/assets/`. We
+recolour them per biome and draw them with the port of Bruno Simon's material.
+
+- Stylized Nature MegaKit by Quaternius (flowers, ferns, grasses, agaves,
+  pines, bare and twisted trees, rocks):
+  https://opengameart.org/content/stylized-nature-megakit
+- Low Poly Mushroom Kit by Asset Quest:
+  https://opengameart.org/content/low-poly-mushroom-kit
+- Lowpoly Crystals Pack by iPoly3D (crystals, basalt columns):
+  https://opengameart.org/content/lowpoly-crystals-pack
+- Mobile Cactus: https://opengameart.org/content/mobile-cactus
+- Fantasy Town Kit 2.0 by Kenney, www.kenney.nl (villages, castles, temple
+  ruins, market, windmill): https://opengameart.org/content/fantasy-town-kit
+
 ## Dashboard UI
 
 The React dashboard (`src/components/ui`) copies component code from
@@ -133,10 +153,9 @@ License 1.1) through Fontsource.
 
 ## World props and boards
 
-The prop kit (`src/game/scene/kit.ts`: basalt columns, fences, lamps, camp,
-windmill, standing stones, logs, hay, mushrooms, coloured flower patches) is our
-own procedural geometry, drawn with the port of Bruno Simon's MeshDefaultMaterial
-above. No models or textures were copied.
+The small props (`src/game/scene/kit.ts`: fences, lamps, camp, standing
+stones, logs, hay) are our own procedural geometry, drawn with the port of
+Bruno Simon's MeshDefaultMaterial above.
 
 The board pictures (`src/game/scene/assets/boards.png`) were drawn for this
 project in HTML and CSS and rendered to PNG. The lettering uses Bricolage

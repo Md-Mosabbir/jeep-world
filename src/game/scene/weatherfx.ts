@@ -73,8 +73,12 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** Side of the square the drops loop in, metres (his: the view's optimal area). */
 const RAIN_SIZE = 52;
-/** Drops (his 2^11 over a smaller area; ours twice that for the same density). */
-const RAIN_COUNT = 4096;
+/** How high up the drops start, metres (his 20: his camera looks down, ours looks up and flies). */
+const RAIN_TOP = 60;
+/** While flying, rain goes on this far below the eye. */
+const RAIN_BELOW = 25;
+/** Drops (his 2^11 over a smaller, lower box). */
+const RAIN_COUNT = 12288;
 /** Drops whose ground is looked up again each time the job runs, per unit of load. */
 const RAIN_SLICE = RAIN_COUNT / 8;
 
@@ -82,7 +86,7 @@ export class RainLines {
   readonly mesh: Mesh;
   /** His 0.015 m; ours wider, as our camera sits further back. */
   readonly thickness = uniform(0.022);
-  readonly elevation = uniform(20);
+  readonly elevation = uniform(RAIN_TOP);
   readonly incline = uniform(0.2);
   readonly length = uniform(2);
   readonly localTime = uniform(0).setGroup(renderGroup);
@@ -161,7 +165,8 @@ export class RainLines {
       // downwind: a drop falls downwind, and the higher part of it sits upwind.
       const down = this.windDir.normalize().negate();
       p.xz.addAssign(down.mul(y.mul(this.incline).mul(-1)));
-      p.y.assign(y.add(drop.y));
+      // Ours: in the air the whole box of rain comes along.
+      p.y.assign(y.add(drop.y.max(cameraPosition.y.sub(RAIN_BELOW))));
       // The line's width is turned square to the view, so a drop seen end-on
       // along the wind is still a line (his tangent only faced his own camera).
       const along = vec3(
@@ -206,10 +211,9 @@ export class RainLines {
     this.length.value = lerp(remapClamp(w.rain, 0, 1, 1, 3), 0.1, snowRatio);
     this.speed = lerp(remapClamp(w.rain, 0, 1, 0.2, 0.4), 0.05, snowRatio);
     this.incline.value = remapClamp(w.wind, 0, 1, 0.1, 0.4);
-    this.elevation.value = 20;
     this.snowy.value = snowRatio;
     this.mesh.visible = this.visibleRatio.value > 0.00001;
-    if (this.mesh.visible) this.localTime.value += dt * this.speed;
+    if (this.mesh.visible) this.localTime.value += (dt * this.speed * 20) / RAIN_TOP;
   }
 
   get active(): boolean {

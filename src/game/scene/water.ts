@@ -18,6 +18,7 @@ export interface WaterOptions {
   /** Wind time from the foliage, so ripples move with the leaves. */
   time: Node<'float'>;
   fogFactor: Node<'float'>;
+  fogColor: Node<'vec3'>;
 }
 
 export function waterMaterial(o: WaterOptions): MeshBasicNodeMaterial {
@@ -40,7 +41,7 @@ export function waterMaterial(o: WaterOptions): MeshBasicNodeMaterial {
     const sheen = mix(o.cycle.horizon, o.cycle.skyTop, b.mul(0.6));
     const col = mix(sheen, vec3(1, 1, 1), foam).mul(mix(vec3(1, 1, 1), light, 0.5));
     const alpha = mix(float(0.18).add(b.mul(0.12)), float(0.92), foam);
-    return vec4(mix(col, o.cycle.fog, o.fogFactor), alpha.mul(o.fogFactor.oneMinus().mul(0.7).add(0.3)));
+    return vec4(mix(col, o.fogColor, o.fogFactor), alpha.mul(o.fogFactor.oneMinus().mul(0.7).add(0.3)));
   })() as unknown as Node<'vec4'>;
   return m;
 }

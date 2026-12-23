@@ -13,6 +13,7 @@ import {
   QuadMesh,
   RenderTarget,
   SphereGeometry,
+  type Node,
 } from 'three/webgpu';
 import {
   dot,
@@ -41,7 +42,7 @@ import type { DayCycle } from './daycycle';
 
 const c3 = (hex: number) => vec3(...linear(hex));
 
-export function createSky(cycle: DayCycle) {
+export function createSky(cycle: DayCycle, haze: Node<'vec3'>) {
   const target = new RenderTarget(512, 256, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
   // renderGroup: refreshed on every render() call (see index.ts).
   const clock = uniform(0).setGroup(renderGroup);
@@ -76,15 +77,15 @@ export function createSky(cycle: DayCycle) {
     const tint = mix(vec3(1, 1, 1), cycle.light.div(1.2).clamp(0, 1.2), 0.55);
     const shade = mix(vec3(1.0, 0.98, 0.95), vec3(0.82, 0.84, 0.9), smoothstep(0.3, 0.8, n)).mul(tint);
     col = mix(col, shade.add(c3(PALETTE.sun).mul(pow(s, 4).mul(0.25)).mul(cycle.sunDisc)), cover.mul(mix(0.85, 0.45, cycle.night)));
-    // Below the horizon: fog colour, so distant ground melts into it.
-    col = mix(col, cycle.fog, smoothstep(0.02, -0.06, up));
     paint.colorNode = vec4(col, 1);
   }
   const quad = new QuadMesh(paint);
 
   const domeMat = new MeshBasicNodeMaterial({ side: BackSide, depthWrite: false });
   domeMat.fog = false;
-  domeMat.colorNode = texture(target.texture, equirectUV(positionWorldDirection));
+  // Down to the horizon the sky turns into the fog, so distant ground melts into it.
+  const clear = smoothstep(0, 0.3, positionWorldDirection.y);
+  domeMat.colorNode = mix(haze, texture(target.texture, equirectUV(positionWorldDirection)).rgb, clear);
   const dome = new Mesh(new SphereGeometry(900, 32, 16), domeMat);
   dome.frustumCulled = false;
   dome.renderOrder = -1;

@@ -3,6 +3,8 @@ import { Group } from 'three/webgpu';
 import { float, vec3 } from 'three/tsl';
 import { alea, flowerGeometry, foliageGeometry, perlinValue } from '../../src/game/scene/foliage';
 import { Props } from '../../src/game/scene/props';
+import { plantFile } from './plant-file';
+import { readModels } from '../../src/game/scene/models';
 import { World } from '../../src/game/scene/terrain';
 import type { Chunk } from '../../src/game/scene/chunks';
 
@@ -32,11 +34,12 @@ describe("Bruno Simon's foliage port", () => {
     }
   });
 
-  it('gives every slot back when chunks are dropped', () => {
+  it('gives every slot back when chunks are dropped', async () => {
     const world = new World(1337);
     const props = new Props(world, new Group(), {
       maxChunks: 30,
       density: 1,
+      models: await readModels(plantFile(), null, null),
       shadows: false,
       shading: { lightDir: vec3(0, 1, 0), fogFactor: float(0), fogColor: vec3(1), bounceColor: vec3(0) },
       night: float(0),

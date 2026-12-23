@@ -403,7 +403,9 @@ export class World {
   /** What the grass looks like here. */
   grass(x: number, z: number): { colour: [number, number, number]; height: number } {
     const n = this.n1.noise(x / 13 + 7, z / 13) + 0.5 * this.n2.noise(x / 4, z / 4);
-    return mixGrass(this.biomes(x, z), smooth(0, 0.55, n));
+    // Wide stands of tall grass with short lawns between them, ragged at the edges.
+    const stand = this.n2.noise(x / 46 - 21, z / 46 + 9) + 0.35 * this.n3.noise(x / 9, z / 9);
+    return mixGrass(this.biomes(x, z), smooth(0, 0.55, n), smooth(-0.2, 0.5, stand));
   }
 
   /** 0..1 mottling for the grass colour. */

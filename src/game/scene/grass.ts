@@ -72,6 +72,7 @@ import {
   vertexIndex,
 } from "three/tsl";
 import { defaultMaterial, type ShadingContext, type Wind } from "./foliage";
+import { GRASS_TALLEST } from "../world/biomes";
 import { hash2, isGrassy, type World } from "./terrain";
 import { frost, leafAutumn } from "./snow";
 
@@ -185,7 +186,7 @@ export class Grass {
   private readonly map: DataTexture;
   /** Half floats: R = whole metres of height, G = grass, B = rest of the height, A = key. */
   readonly data: Uint16Array;
-  /** The blades' colour on each cell, and their height (half of what the ground says) in alpha. */
+  /** The blades' colour on each cell, and their height (as a share of GRASS_TALLEST) in alpha. */
   private readonly looks = new Uint8Array(MAP * MAP * 4);
   private readonly lookMap: DataTexture;
   /** World cell each map texel holds, or NaN. */
@@ -265,7 +266,12 @@ export class Grass {
         const pz = fz + (hash2(iX, iZ, 12) - 0.5) * frag;
         position.set([px, pz, px, pz, px, pz], k * 6);
         heightRandomness.set(
-          [hash2(iX, iZ, 13), hash2(iX, iZ, 14), hash2(iX, iZ, 15)],
+          [
+            // Now and then a blade stands well above the rest (ours).
+            hash2(iX, iZ, 13) + (hash2(iX, iZ, 16) > 0.94 ? 0.7 : 0),
+            hash2(iX, iZ, 14),
+            hash2(iX, iZ, 15),
+          ],
           k * 3,
         );
         k++;
@@ -378,6 +384,7 @@ export class Grass {
         .toVar();
       const looks = texture(lookMap, xz.div(SPAN)).toVar();
       bladeColor.assign(looks.rgb);
+      const tall = looks.a.mul(GRASS_TALLEST);
       // His terrainNode: the grass lies down where the wheels went.
       if (opts.tracks) grass.mulAssign(opts.tracks(xz).oneMinus());
       grassAmount.assign(grass);
@@ -397,7 +404,7 @@ export class Grass {
         )
         .mul(heightVariation)
         .mul(grass)
-        .mul(looks.a.mul(2))
+        .mul(tall)
         .toVar();
 
       // Shape (his): tip (0, 1), left (1, 0), right (-1, 0), picked by vertex index.
@@ -405,7 +412,7 @@ export class Grass {
         .mul(float(5).sub(vertexLoopIndex.mul(3)))
         .mul(0.5);
       const shape = vec3(
-        shapeX.mul(bladeWidth).mul(grass),
+        shapeX.mul(bladeWidth).mul(grass).mul(tall.mul(0.3).add(0.7)),
         tipness.mul(height),
         0,
       );
@@ -554,7 +561,7 @@ export class Grass {
     this.blockGrass[b] = isGrassy(w.ground(x, z, w.normalY(x, z, 0.8))) ? 1 : 0;
     const look = w.grass(x, z);
     for (let c = 0; c < 3; c++) this.blockLook[b * 4 + c] = look.colour[c]! * 255;
-    this.blockLook[b * 4 + 3] = look.height * 127.5;
+    this.blockLook[b * 4 + 3] = (look.height / GRASS_TALLEST) * 255;
     this.blockX[b] = bi;
     this.blockZ[b] = bj;
     return b;

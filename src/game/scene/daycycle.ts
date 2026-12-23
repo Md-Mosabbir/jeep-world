@@ -2,7 +2,7 @@
  * Day and night. Bruno Simon's folio-2025 (MIT) runs a cycle of four presets,
  * day, dusk, night and dawn, and blends them by the time of day
  * (sources/Game/Cycles/DayCycles.js). We port that idea and his light and
- * shadow colours; the sky and fog colours are ours and kept bright, and the
+ * shadow colours; the sky colours are ours and kept bright, and the
  * day lasts longer than in his cycle, so the world stays sunny most of the time.
  *
  * Everything here is plain CPU arithmetic run once per frame; the result goes
@@ -18,8 +18,12 @@ interface Preset {
   intensity: number;
   /** Colour shadows are mixed towards (his values). */
   shadow: number;
-  /** Ours: fog, sky top, sky at the horizon, hemisphere sky light. */
+  /** The fog's two colours, and where it starts and ends as a share of how far we see (his values). */
   fog: number;
+  fogB: number;
+  fogNear: number;
+  fogFar: number;
+  /** Ours: sky top, sky at the horizon, hemisphere sky light. */
   skyTop: number;
   horizon: number;
   hemi: number;
@@ -36,7 +40,10 @@ const DAY: Preset = {
   light: 0xffd2c2,
   intensity: 1.2,
   shadow: 0x6d3fff,
-  fog: 0xe4dcc8,
+  fog: 0x00ffff,
+  fogB: 0x9b89ff,
+  fogNear: 0.315,
+  fogFar: 1.25,
   skyTop: 0x4b8fd6,
   horizon: 0xf1e6cf,
   hemi: 0xd4e6f6,
@@ -49,7 +56,10 @@ const DUSK: Preset = {
   light: 0xff9a8a,
   intensity: 1.35,
   shadow: 0x7440c4,
-  fog: 0xf2b49a,
+  fog: 0x3e53ff,
+  fogB: 0xff4ce4,
+  fogNear: 0,
+  fogFar: 1.25,
   skyTop: 0x6470cf,
   horizon: 0xffc09a,
   hemi: 0xf0b8c8,
@@ -62,7 +72,11 @@ const NIGHT: Preset = {
   light: 0x6a78ff,
   intensity: 3.2,
   shadow: 0x4b34d6,
-  fog: 0x5568b4,
+  fog: 0x10266f,
+  fogB: 0x490a42,
+  // His is -0.85: from his far camera. From behind the jeep that would fog the jeep itself.
+  fogNear: 0,
+  fogFar: 1,
   skyTop: 0x22337a,
   horizon: 0x7a86c8,
   hemi: 0x8494e0,
@@ -75,7 +89,10 @@ const DAWN: Preset = {
   light: 0xffa882,
   intensity: 1.2,
   shadow: 0xdb004f,
-  fog: 0xf5c2c8,
+  fog: 0xf885ff,
+  fogB: 0xff7d24,
+  fogNear: 0.3,
+  fogFar: 1.25,
   skyTop: 0x6f88d6,
   horizon: 0xffcaa4,
   hemi: 0xf4c8d4,
@@ -138,6 +155,10 @@ export class DayCycle {
   readonly light = uniform(new Vector3(1, 1, 1)).setGroup(renderGroup);
   readonly shadow = uniform(new Vector3()).setGroup(renderGroup);
   readonly fog = uniform(new Vector3()).setGroup(renderGroup);
+  readonly fogB = uniform(new Vector3()).setGroup(renderGroup);
+  /** Where the fog starts and ends now (see Preset); clouds pull it closer. */
+  fogNear = 0;
+  fogFar = 1;
   readonly skyTop = uniform(new Vector3()).setGroup(renderGroup);
   readonly horizon = uniform(new Vector3()).setGroup(renderGroup);
   readonly lightDir = uniform(new Vector3(0, 1, 0)).setGroup(renderGroup);
@@ -199,6 +220,10 @@ export class DayCycle {
     this.lightColor.setRGB(tmp.x, tmp.y, tmp.z);
     lerpColor(this.shadow.value, A.shadow, B.shadow, t);
     lerpColor(this.fog.value, A.fog, B.fog, t);
+    lerpColor(this.fogB.value, A.fogB, B.fogB, t);
+    const thick = 1 - 0.4 * Math.min(1, Math.max(0, this.overcast));
+    this.fogNear = mixN(A.fogNear, B.fogNear) * thick;
+    this.fogFar = mixN(A.fogFar, B.fogFar) * thick;
     this.fogColor.setRGB(this.fog.value.x, this.fog.value.y, this.fog.value.z);
     lerpColor(this.skyTop.value, A.skyTop, B.skyTop, t);
     lerpColor(this.horizon.value, A.horizon, B.horizon, t);
@@ -250,6 +275,7 @@ export class DayCycle {
       );
     };
     grey(this.fog.value, 0.72, 0.35);
+    grey(this.fogB.value, 0.72, 0.35);
     grey(this.skyTop.value, 0.58, 0.5);
     grey(this.horizon.value, 0.8, 0.45);
     grey(this.shadow.value, 0.9, 0);

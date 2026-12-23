@@ -1,12 +1,13 @@
 /**
- * A structure is a list of plain parts. The picture and the collision shapes
- * are both made from the same list, so what you see is what you hit.
+ * A structure is a list of parts: plain blocks, which are also what you hit,
+ * and pieces of the town kit, which are only looked at.
  */
 import { BoxGeometry, CylinderGeometry, type BufferGeometry } from 'three/webgpu';
 import { axisAngle, mul, rotate, type Quat, type V3 } from '../physics/math';
 import type { Solid } from '../physics/physics-world';
 import { Builder, at } from '../scene/builder';
 import { linear } from '../scene/palette';
+import { painted, type Paint, type Town, type TownPiece } from '../scene/town';
 
 interface Common {
   /** Centre of the part. */
@@ -20,17 +21,35 @@ interface Common {
   glow?: number;
   /** False for things you can drive through. */
   solid?: boolean;
+  /** Stands in for kit pieces when you hit it; only seen if the kit is missing. */
+  hidden?: boolean;
+}
+/** A piece of the town kit, `scale` metres to the cell. `at` is the middle of its floor. */
+export interface KitPart {
+  piece: TownPiece;
+  at: V3;
+  /** Turned about the upright (radians). */
+  yaw?: number;
+  scale: number | V3;
+  paint?: Paint;
+  spin?: number;
 }
 export type Part =
   | (Common & { box: V3 })
   /** A round or many-sided block, narrower or wider at the top: towers, roofs, pyramids, spikes. */
   | (Common & { drum: { bottom: number; top: number; height: number; sides: number } });
 
-export type Blueprint = readonly Part[];
+export type Blueprint = readonly (Part | KitPart)[];
 
-export function blueprintGeometry(parts: Blueprint): BufferGeometry {
+export function blueprintGeometry(parts: Blueprint, town: Town | null = null): BufferGeometry {
   const b = new Builder();
   for (const p of parts) {
+    if ('piece' in p) {
+      const s = typeof p.scale === 'number' ? ([p.scale, p.scale, p.scale] as const) : p.scale;
+      if (town) b.add(painted(town[p.piece], p.paint ?? {}), at(...p.at, 0, p.yaw ?? 0, 0, ...s), null, { spin: p.spin ?? 0 });
+      continue;
+    }
+    if (p.hidden && town) continue;
     const g =
       'box' in p
         ? new BoxGeometry(...p.box)
@@ -50,7 +69,7 @@ const turnOf = ([x, y, z]: V3): Quat =>
 export function blueprintSolids(parts: Blueprint, where: V3, yaw: number, scale = 1): Solid[] {
   const face = axisAngle([0, 1, 0], yaw);
   return parts
-    .filter(p => p.solid !== false)
+    .filter((p): p is Part => !('piece' in p) && p.solid !== false)
     .map((p): Solid => {
       const o = rotate(face, p.at);
       const place: V3 = [where[0] + o[0] * scale, where[1] + o[1] * scale, where[2] + o[2] * scale];

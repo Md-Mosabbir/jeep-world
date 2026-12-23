@@ -1,0 +1,64 @@
+/**
+ * Bruno's shading (foliage.ts) for the downloaded plants: their own textures,
+ * recoloured by kind, under his light, purple shadows, wind and our fog.
+ */
+import { DoubleSide, type MeshLambertNodeMaterial, type Node } from 'three/webgpu';
+import { Fn, attribute, faceDirection, fract, int, luminance, mix, normalGeometry, normalLocal, normalWorld, positionLocal, sin, step, texture, uv, varying, vec3 } from 'three/tsl';
+import type { PlantSpec } from '../world/plants';
+import { defaultMaterial, type InstancePool } from './foliage';
+import { yaw, type KitOptions } from './kit';
+import { linear } from './palette';
+
+const SNOW = vec3(0.92, 0.95, 1);
+
+export function plantMaterial(o: KitOptions, pool: InstancePool, spec: PlantSpec): MeshLambertNodeMaterial {
+  const inst = pool.instNode();
+  const extra = pool.extraNode();
+  const map = o.models?.texture;
+
+  let colour: Node<'vec3'> = vec3(1, 1, 1) as unknown as Node<'vec3'>;
+  let solid: Node<'float'> | null = null;
+  if (map) {
+    const texel = texture(map, uv()).depth(int(attribute<'float'>('layer', 'float').add(0.5)));
+    colour = texel.rgb as unknown as Node<'vec3'>;
+    solid = texel.a as unknown as Node<'float'>;
+  }
+  if (spec.tint) {
+    const [hex, amount] = spec.tint;
+    // The new colour, as light or dark as the picture is there.
+    const light = luminance(colour).sqrt().mul(1.7).clamp(0.12, 1.5);
+    colour = mix(colour, vec3(...linear(hex)).mul(light), amount) as unknown as Node<'vec3'>;
+  }
+  // No two are quite the same shade.
+  const shade = fract(sin(inst.x.mul(12.9898).add(inst.z.mul(78.233))).mul(43758.5453));
+  colour = colour.mul(shade.mul(0.3).add(0.85)) as unknown as Node<'vec3'>;
+  if (spec.snowy) colour = mix(colour, SNOW, normalWorld.y.smoothstep(0.25, 0.7).mul(0.9)) as unknown as Node<'vec3'>;
+
+  // The shape's own normal, turned with it. Petals and leaves face mostly up, as the grass
+  // does, so they stay bright from every side. (defaultMaterial turns back faces round itself.)
+  const own = varying(yaw(normalGeometry as unknown as Node<'vec3'>, extra.x));
+  const facing = spec.sway ? mix(vec3(0, 1, 0), own, 0.35).normalize().mul(faceDirection) : own.normalize();
+
+  const m = defaultMaterial(o.ctx, {
+    colorNode: colour,
+    normalNode: facing as unknown as Node<'vec3'>,
+    groundY: extra.y,
+    side: DoubleSide,
+    ...(solid ? { alphaNode: step(0.4, solid) as unknown as Node<'float'> } : {}),
+    ...(spec.glow ? { glowNode: o.night.mul(0.75).add(0.25).mul(spec.glow) as unknown as Node<'float'>, glowGain: 2.6 } : {}),
+  });
+  // The shadow has the leaves' outline too, not that of the cards they are drawn on.
+  if (solid) m.maskNode = solid.greaterThan(0.4);
+  m.positionNode = Fn(() => {
+    normalLocal.assign(yaw(normalLocal as unknown as Node<'vec3'>, extra.x));
+    const p = vec3(positionLocal).mul(spec.size ?? 1);
+    const world = inst.xyz.add(yaw(p as unknown as Node<'vec3'>, extra.x).mul(inst.w)).toVar();
+    if (spec.sway) {
+      const wind = o.wind.offset(world.xz);
+      world.addAssign(vec3(wind.x, 0, wind.y).mul(p.y.mul(inst.w).clamp(0, 1.3).mul(spec.sway)));
+    }
+    return world;
+  })();
+  if (spec.sway) m.receivedShadowPositionNode = positionLocal.add(o.ctx.lightDir.mul(0.25));
+  return m;
+}

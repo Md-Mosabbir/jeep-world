@@ -63,6 +63,18 @@ describe("Bruno Simon's grass on our hills", () => {
     expect(new Set(seen.values()).size).toBe(BIOMES.length);
   });
 
+  it('is short in some places and tall in others, in every biome', () => {
+    const { world } = makeGrass();
+    const heights = new Map<string, number[]>();
+    for (let z = 0; z < 20000; z += 40) {
+      const x = world.roadX(z) + 30;
+      const b = world.biome(x, z);
+      if (world.biomes(x, z)[b] > 0.95) heights.set(b, [...(heights.get(b) ?? []), world.grass(x, z).height]);
+    }
+    expect(heights.size).toBe(BIOMES.length);
+    for (const [b, h] of heights) expect(Math.max(...h) / Math.min(...h), b).toBeGreaterThan(2.5);
+  });
+
   it('leaves no grass from the old place after a jump', () => {
     const { grass } = makeGrass();
     grass.focusOn(0, 0);

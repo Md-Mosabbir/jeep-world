@@ -1,132 +1,33 @@
 /**
  * What grows on a chunk. Trees, bushes and flowers are Bruno Simon's from
  * folio-2025 (see foliage.ts): oak, birch and cherry trees with his trunks and
- * leaf balls, his bushes, his white flowers in clusters. Rocks are ours: one
- * InstancedMesh of hash-dented icosahedrons.
+ * leaf balls, his bushes, his white flowers in clusters. Each biome's own
+ * plants and rocks are downloaded models (see models.ts and world/plants.ts).
  *
  * Every kind lives in a fixed pool of instance slots; a chunk borrows slots
  * when the "props" job scatters its props and gives them back when the chunk
  * is dropped, so streaming never creates or frees GPU buffers.
  */
-import {
-  BufferAttribute,
-  BufferGeometry,
-  DynamicDrawUsage,
-  IcosahedronGeometry,
-  InstancedBufferAttribute,
-  InstancedMesh,
-  Matrix4,
-  MeshLambertNodeMaterial,
-  Quaternion,
-  Vector3,
-  type Group,
-  type Node,
-} from "three/webgpu";
-import { attribute, instancedBufferAttribute, vec4 } from "three/tsl";
+import type { Group, Node } from "three/webgpu";
 import { CHUNK_SIZE, type Chunk } from "./chunks";
 import { FOLIO_TREES } from "./folio-data";
 import {
   FolioFoliage,
   TREE_KINDS,
-  type FoliageKind,
   type InstancePool,
   type ShadingContext,
   type TreeKind,
 } from "./foliage";
 import { Kit, planKit, type KitKind } from "./kit";
 import { SPECS } from "../world/biomes";
-import { PLANTS, type PlantKind } from "../world/plants";
+import { planFlora } from "../world/flora";
+import { PLANTS, type PlantKind, type PlantSpec } from "../world/plants";
+import type { Models } from "./models";
 import { blueprintSolids } from "../world/blueprint";
 import type { Solid } from "../physics/physics-world";
-import { PALETTE, linear } from "./palette";
 import { hash2, type World } from "./terrain";
 
-type RGB = readonly [number, number, number];
-
-/** A rock: a subdivided icosahedron pushed in and out by a hash, flattened a little. */
-function rockGeometry(seed: number): BufferGeometry {
-  const g = new IcosahedronGeometry(1, 1).toNonIndexed();
-  const a = g.getAttribute("position");
-  const v = new Vector3();
-  for (let i = 0; i < a.count; i++) {
-    v.fromBufferAttribute(a, i);
-    const k =
-      0.75 +
-      0.45 *
-        hash2(
-          Math.round(v.x * 100),
-          Math.round(v.z * 100) + Math.round(v.y * 37),
-          seed,
-        );
-    a.setXYZ(i, v.x * k, v.y * k * 0.62, v.z * k);
-  }
-  const col = new Float32Array(a.count * 3).fill(1);
-  g.setAttribute("color", new BufferAttribute(col, 3));
-  g.computeVertexNormals();
-  return g;
-}
-
-const lin = (hex: number) => linear(hex);
-const ROCK_TINTS: RGB[] = [
-  lin(PALETTE.rock),
-  lin(PALETTE.rockDark),
-  lin(0xb3a898),
-];
-
-export type PropKind = TreeKind | "bush" | "flowers" | "rock" | KitKind;
-
-class Pool {
-  readonly mesh: InstancedMesh;
-  readonly tint: InstancedBufferAttribute;
-  private free: number[] = [];
-  private high = 0;
-  dirty = false;
-
-  constructor(
-    geo: BufferGeometry,
-    material: MeshLambertNodeMaterial,
-    readonly capacity: number,
-    tint: InstancedBufferAttribute,
-  ) {
-    this.mesh = new InstancedMesh(geo, material, capacity);
-    this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-    this.mesh.count = 0;
-    // Instances move all the time; a stale bounding sphere would cull live ones.
-    this.mesh.frustumCulled = false;
-    this.tint = tint;
-  }
-
-  alloc(): number {
-    if (this.free.length > 0) return this.free.pop()!;
-    if (this.high >= this.capacity) return -1;
-    return this.high++;
-  }
-
-  release(slot: number): void {
-    this.mesh.setMatrixAt(slot, ZERO);
-    this.free.push(slot);
-    this.dirty = true;
-  }
-
-  get used(): number {
-    return this.high - this.free.length;
-  }
-
-  flush(): void {
-    if (!this.dirty) return;
-    this.mesh.count = this.high;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.tint.needsUpdate = true;
-    this.dirty = false;
-  }
-}
-
-const ZERO = new Matrix4().makeScale(0, 0, 0);
-const _m = new Matrix4();
-const _q = new Quaternion();
-const _p = new Vector3();
-const _s = new Vector3();
-const _up = new Vector3(0, 1, 0);
+export type PropKind = TreeKind | "bush" | "flowers" | KitKind;
 
 export interface PropsOptions {
   /** Makes a thing solid; returns how to take it away. */
@@ -139,6 +40,8 @@ export interface PropsOptions {
   shadows: boolean;
   /** Light direction, fog and ground colour for Bruno's shading. */
   shading: ShadingContext;
+  /** The downloaded plants and rocks. */
+  models: Models | null;
   /** 0 by day, 1 at night (lamps and embers glow). */
   night: Node<"float">;
 }
@@ -154,8 +57,6 @@ export class Props {
   readonly foliage: FolioFoliage;
   /** Basalt, fences, lamps, camps, windmills and the rest (kit.ts). */
   readonly kit: Kit;
-  private readonly rocks: Pool;
-  private readonly rockGeo: BufferGeometry;
   private readonly owned = new Map<string, Owned[]>();
   private readonly solids = new Map<string, (() => void)[]>();
   /** Instances placed but not shown because a pool was full. */
@@ -183,21 +84,6 @@ export class Props {
       flowerCapacity: per(48),
     });
 
-    this.rockGeo = rockGeometry(3);
-    const cap = per(12);
-    const tint = new InstancedBufferAttribute(
-      new Float32Array(cap * 3).fill(1),
-      3,
-    );
-    tint.setUsage(DynamicDrawUsage);
-    const mat = new MeshLambertNodeMaterial({ flatShading: true });
-    const t = instancedBufferAttribute(tint, "vec3") as unknown as Node<"vec3">;
-    mat.colorNode = vec4(attribute<"vec3">("color", "vec3").mul(t), 1);
-    this.rocks = new Pool(this.rockGeo, mat, cap, tint);
-    this.rocks.mesh.castShadow = opts.shadows;
-    this.rocks.mesh.receiveShadow = true;
-    group.add(this.rocks.mesh);
-
     this.kit = new Kit(group, {
       ctx: opts.shading,
       wind: this.foliage.wind,
@@ -205,6 +91,7 @@ export class Props {
       maxChunks: opts.maxChunks,
       density: opts.density,
       shadows: opts.shadows,
+      models: opts.models,
     });
   }
 
@@ -217,7 +104,6 @@ export class Props {
       cherry: f.trunks.cherry.used,
       bush: f.leaves.bush.used,
       flowers: f.flowers.used,
-      rock: this.rocks.used,
       ...this.kit.counts(),
     };
   }
@@ -267,37 +153,6 @@ export class Props {
       f.leaves[kind].set(slot, wx, y + ly * scale, wz, ls * scale, roll, y);
       i++;
     }
-  }
-
-  private rock(
-    owned: Owned[],
-    x: number,
-    z: number,
-    scale: number,
-    yaw: number,
-    tilt: number,
-    r: number,
-  ): void {
-    const pool = this.rocks;
-    const slot = pool.alloc();
-    if (slot < 0) {
-      this.overflow++;
-      return;
-    }
-    _p.set(x, this.world.height(x, z) - 0.25 * scale, z);
-    _q.setFromAxisAngle(_up, yaw);
-    if (tilt)
-      _q.multiply(
-        new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), tilt),
-      );
-    _s.set(scale, scale * (0.8 + r * 0.5), scale);
-    pool.mesh.setMatrixAt(slot, _m.compose(_p, _q, _s));
-    const c =
-      ROCK_TINTS[Math.floor(r * ROCK_TINTS.length) % ROCK_TINTS.length]!;
-    const v = 0.9 + 0.2 * ((r * 7.31) % 1);
-    pool.tint.setXYZ(slot, c[0] * v, c[1] * v, c[2] * v);
-    pool.dirty = true;
-    owned.push([pool, slot]);
   }
 
   /** Scatters the props of one chunk (deterministic per chunk), the work of one "props" job step. */
@@ -385,15 +240,9 @@ export class Props {
             h(16) < p * d
           ) {
             const big = h(17) > 0.85;
-            this.rock(
-              owned,
-              x,
-              z,
-              big ? 1.6 + 1.4 * h(18) : 0.35 + 0.8 * h(18),
-              h(19) * 6.283,
-              (h(20) - 0.5) * 0.4,
-              h(21),
-            );
+            const scale = big ? 1.6 + 1.4 * h(18) : 0.35 + 0.8 * h(18);
+            const kind = biome.rocks[Math.floor(h(21) * biome.rocks.length)]!;
+            this.plant(owned, solids, kind, x, z, scale, h(19) * 6.283, 0.15);
           }
         }
         // Flowers: his clusters of 3 to 10 within 1.5 m, on open grass.
@@ -430,8 +279,13 @@ export class Props {
         }
       }
     }
+    for (const p of planFlora(w, c.cx, c.cz, CHUNK_SIZE, d)) this.plant(owned, solids, p.kind, p.x, p.z, p.scale, p.yaw);
     // The kit: landmarks, things along the road, small things on the grass.
     for (const p of planKit(w, c.cx, c.cz, CHUNK_SIZE, d)) {
+      if (p.kind in PLANTS) {
+        this.plant(owned, solids, p.kind as PlantKind, p.x, p.z, p.scale, p.yaw, p.sink);
+        continue;
+      }
       const pool = this.kit.pools[p.kind];
       const s = this.slot(owned, pool);
       if (s < 0) continue;
@@ -443,14 +297,15 @@ export class Props {
     c.propsPlaced = true;
   }
 
-  private plant(owned: Owned[], solids: (() => void)[], kind: KitKind, x: number, z: number, scale: number, yaw: number): void {
+  private plant(owned: Owned[], solids: (() => void)[], kind: PlantKind, x: number, z: number, scale: number, yaw: number, sink = 0): void {
     const pool = this.kit.pools[kind];
     const s = this.slot(owned, pool);
     if (s < 0) return;
     const y = this.world.height(x, z);
-    pool.set(s, x, y, z, scale, yaw, y);
-    if (kind in PLANTS && this.opts.addSolid)
-      for (const part of blueprintSolids(PLANTS[kind as PlantKind], [x, y, z], yaw, scale)) solids.push(this.opts.addSolid(part));
+    pool.set(s, x, y - sink * scale, z, scale, yaw, y);
+    const { solid, size = 1 }: PlantSpec = PLANTS[kind];
+    if (solid && this.opts.addSolid)
+      for (const part of blueprintSolids(solid, [x, y, z], yaw, scale * size)) solids.push(this.opts.addSolid(part));
   }
 
   /** Gives a dropped chunk's slots back. */
@@ -467,16 +322,11 @@ export class Props {
   flush(): void {
     this.foliage.flush();
     this.kit.flush();
-    this.rocks.flush();
   }
 
   dispose(): void {
     this.foliage.dispose();
     this.kit.dispose();
-    this.rocks.mesh.removeFromParent();
-    this.rocks.mesh.dispose();
-    (this.rocks.mesh.material as MeshLambertNodeMaterial).dispose();
-    this.rockGeo.dispose();
     this.owned.clear();
   }
 }

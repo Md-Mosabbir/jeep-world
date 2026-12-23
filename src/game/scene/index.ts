@@ -19,13 +19,11 @@
  */
 import { backendName, gpuIdle, renderPass, type Layer, type SceneJob } from "./stage";
 import {
-  Color,
   DirectionalLight,
   Group,
   HalfFloatType,
   HemisphereLight,
   MathUtils,
-  MeshLambertNodeMaterial,
   NeutralToneMapping,
   OrthographicCamera,
   PCFShadowMap,
@@ -40,16 +38,14 @@ import {
 import {
   attribute,
   color,
-  distance,
   fog,
   mix,
   positionWorld,
   renderGroup,
-  smoothstep,
   uniform,
   vec3,
 } from "three/tsl";
-import { ChunkField, CHUNK_SIZE } from "./chunks";
+import { ChunkField, CHUNK_SIZE, type Chunk } from "./chunks";
 import { createBloom } from "./bloom";
 import { createComposite } from "./composite";
 import { createLoad } from "./load";
@@ -81,6 +77,7 @@ import {
   type ShadingContext,
 } from "./foliage";
 import { QUALITY, type Quality } from "./quality";
+import { readModels } from "./models";
 import { createSky } from "./sky";
 import { Track, Tracks } from "./tracks";
 import { Boost } from "./boost";
@@ -90,6 +87,7 @@ import { World } from "./terrain";
 import { waterMaterial } from "./water";
 import { Autopilot, Vehicle, WHEELS, type DriveInput } from "../vehicle";
 import { WeatherClock, remapClamp, type WeatherName } from "./weather";
+import { Fog } from "./fog";
 import { Lightnings, RainLines } from "./weatherfx";
 
 export {
@@ -367,6 +365,12 @@ export async function createDemo(
   const jeepData = (opts.fetchBinary ?? defaultFetch)(
     new URL("./assets/jeep.bin", import.meta.url),
   ).catch(() => null);
+  const fetchFile = (url: URL) => (opts.fetchBinary ?? defaultFetch)(url).catch(() => null);
+  const models = Promise.all([
+    fetchFile(new URL("./assets/plants.bin", import.meta.url)),
+    fetchFile(new URL("./assets/plants.webp", import.meta.url)),
+    fetchFile(new URL("./assets/town.bin", import.meta.url)),
+  ]).then(([shapes, picture, town]) => readModels(shapes, picture, town));
   const boardPixels = (opts.fetchBinary ?? defaultFetch)(
     new URL("./assets/boards.png", import.meta.url),
   )
@@ -419,14 +423,9 @@ export async function createDemo(
   // object group, which three only refreshes when the object itself changes, so
   // static meshes (the ground chunks) kept the camera position from their first frame.
   const camPos = uniform(new Vector3()).setGroup(renderGroup);
-  const fogNear = uniform(quality.fog[0]).setGroup(renderGroup);
-  const fogFar = uniform(quality.fog[1]).setGroup(renderGroup);
-  const fogFactor = smoothstep(
-    fogNear,
-    fogFar,
-    distance(positionWorld, camPos),
-  ).pow(1.6);
-  scene.fogNode = fog(cycle.fog, fogFactor);
+  const haze = new Fog(cycle, quality.fog, camPos);
+  const fogFactor = haze.factor;
+  scene.fogNode = fog(haze.color, haze.factor);
 
   const hemi = new HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, 1.25);
   scene.add(hemi);
@@ -451,7 +450,7 @@ export async function createDemo(
   const shading: ShadingContext = {
     lightDir: cycle.lightDir,
     fogFactor,
-    fogColor: cycle.fog,
+    fogColor: haze.color,
     bounceColor: uniform(new Vector3(...linear(PALETTE.grassDark))),
     lightColor: cycle.light,
     shadowColor: cycle.shadow,
@@ -503,6 +502,7 @@ export async function createDemo(
   scene.add(propsGroup);
   const maxChunks = Math.ceil(Math.PI * (quality.radius + 1.6) ** 2) + 6;
   const props = new Props(world, propsGroup, {
+    models: await models,
     maxChunks,
     density: quality.density,
     shadows: quality.shadowMap > 0,
@@ -540,6 +540,7 @@ export async function createDemo(
     perlin: props.foliage.perlin,
     time: props.foliage.wind.localTime,
     fogFactor,
+    fogColor: haze.color,
   });
   field.waterMaterial = water;
 
@@ -569,7 +570,7 @@ export async function createDemo(
   const boost = new Boost(scene as unknown as Group);
   const _boostTarget = new Vector3();
 
-  const sky = createSky(cycle);
+  const sky = createSky(cycle, haze.color);
   scene.add(sky.dome);
 
   // The weather, on its own clock (see weather.ts and weatherfx.ts).
@@ -735,6 +736,7 @@ export async function createDemo(
     wet.value +=
       (wetGoal - wet.value) * Math.min(1, dt / (wetGoal > wet.value ? 12 : 35));
     cycle.advance(dt);
+    haze.update();
     sun.color.copy(cycle.lightColor);
     sun.intensity =
       3.6 *
@@ -910,16 +912,20 @@ export async function createDemo(
   let sound: ((s: SoundState, dt: number) => void) | null = null;
   let soundActive: () => boolean = () => false;
   let lastSound = Number.NaN;
+  /** Plants up to `most` bare chunks, the ones nearest the jeep first. */
+  const plantNearest = (most: number, within = Infinity): void => {
+    const away = (c: Chunk) => Math.hypot((c.cx + 0.5) * CHUNK_SIZE - vehicle.x, (c.cz + 0.5) * CHUNK_SIZE - vehicle.z);
+    [...field.chunks.values()]
+      .filter((c) => c.mesh && !c.propsPlaced && away(c) < within)
+      .sort((a, b) => away(a) - away(b))
+      .slice(0, most)
+      .forEach((c) => props.place(c));
+  };
   const layers: Record<JobName | "draw", Layer> = {
     terrain: new CpuLayer(() => field.build(1, 4)),
     props: new CpuLayer(() => {
-      let n = 0;
-      for (const c of field.chunks.values()) {
-        if (c.mesh && !c.propsPlaced) {
-          props.place(c);
-          if (++n >= 2) break;
-        }
-      }
+      // More at a time when frames are long anyway, as with the grass.
+      plantNearest(Math.min(8, Math.max(2, Math.round(frameDt * 40))));
       props.flush();
     }),
     grass: new CpuLayer(() => {
@@ -1337,7 +1343,9 @@ export async function createDemo(
       if (far) {
         field.focus(x, z);
         field.build(Infinity);
-        // The grass close by too; the rest follows over the next frames.
+        // The plants and grass close by too; the rest follows over the next frames.
+        plantNearest(Infinity, 110);
+        props.flush();
         grass.focusOn(x, z);
         grass.layout(Infinity, 160);
         grass.flush();

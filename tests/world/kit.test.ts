@@ -9,7 +9,6 @@ import {
 import {
   KIT_KINDS,
   LANDMARK_KINDS,
-  basaltGeometry,
   campGeometry,
   fenceGeometry,
   lampGeometry,
@@ -33,7 +32,6 @@ function plan(r = 6, from = 0, to = 40) {
 describe("prop kit", () => {
   it("builds every shape with colours, flat normals and the glow and spin tags", () => {
     for (const g of [
-      basaltGeometry(11),
       fenceGeometry(),
       campGeometry(),
       lampGeometry(),
