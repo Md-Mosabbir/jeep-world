@@ -79,8 +79,9 @@ const RAIN_TOP = 60;
 const RAIN_BELOW = 25;
 /** Drops (his 2^11 over a smaller, lower box). */
 const RAIN_COUNT = 12288;
-/** Drops whose ground is looked up again each time the job runs, per unit of load. */
-const RAIN_SLICE = RAIN_COUNT / 8;
+/** Side of a patch of drops that share one ground height, metres, and patches along the square. */
+const PATCH = 2;
+const PATCHES = RAIN_SIZE / PATCH;
 
 export class RainLines {
   readonly mesh: Mesh;
@@ -95,8 +96,12 @@ export class RainLines {
   readonly snowy = uniform(0);
   speed = 0.25;
   private readonly drops: InstancedBufferAttribute;
-  private readonly cellX = new Float64Array(RAIN_COUNT).fill(Number.NaN);
-  private readonly cellZ = new Float64Array(RAIN_COUNT).fill(Number.NaN);
+  /** The drops of each patch, and how far its loop has moved it. */
+  private readonly patches: number[][] = Array.from({ length: PATCHES * PATCHES }, () => []);
+  private readonly offsetX = new Float64Array(PATCHES * PATCHES).fill(Number.NaN);
+  private readonly offsetZ = new Float64Array(PATCHES * PATCHES).fill(Number.NaN);
+  /** Whether the drops have ever been put round the jeep. */
+  private placed = false;
   private next = 0;
   /** Ground look-ups in the last run, for the inspector. */
   lookups = 0;
@@ -127,6 +132,7 @@ export class RainLines {
       a[i * 4] = r();
       a[i * 4 + 2] = r();
       a[i * 4 + 3] = r();
+      this.patches[Math.floor(a[i * 4 + 2]! * PATCHES) * PATCHES + Math.floor(a[i * 4]! * PATCHES)]!.push(i);
     }
     this.drops = new InstancedBufferAttribute(a, 4);
     this.drops.setUsage(DynamicDrawUsage);
@@ -204,7 +210,7 @@ export class RainLines {
   private readonly home: Float32Array;
   private readonly material: MeshBasicNodeMaterial;
 
-  /** His update: the weather sets how much rain or snow there is and how it falls. */
+  /** Every frame, so rain never hangs in the air. His update: the weather sets how much there is and how it falls. */
   apply(w: WeatherState, dt: number): void {
     const snowRatio = 1 - Math.pow(1 - Math.max(w.snow, 0), 4);
     this.visibleRatio.value = Math.pow(w.rain, 2);
@@ -212,57 +218,55 @@ export class RainLines {
     this.speed = lerp(remapClamp(w.rain, 0, 1, 0.2, 0.4), 0.05, snowRatio);
     this.incline.value = remapClamp(w.wind, 0, 1, 0.1, 0.4);
     this.snowy.value = snowRatio;
-    this.mesh.visible = this.visibleRatio.value > 0.00001;
-    if (this.mesh.visible) this.localTime.value += (dt * this.speed * 20) / RAIN_TOP;
+    this.falling = this.visibleRatio.value > 0.00001;
+    this.mesh.visible = this.falling && this.placed;
+    if (this.falling) this.localTime.value += (dt * this.speed * 20) / RAIN_TOP;
   }
 
+  private falling = false;
+
+  /** Whether any rain or snow falls, so the drops need placing. */
   get active(): boolean {
-    return this.mesh.visible;
+    return this.falling;
   }
 
   /**
-   * The CPU part (ours): puts every drop in the square around (cx, cz), and looks
-   * up the ground under drops that moved to a new spot, plus a rolling slice of
-   * the rest (chunks and lakes change under a drop as the world streams in).
+   * The CPU part (ours): keeps the drops in the square around (cx, cz) and on the
+   * ground. The drops of one patch wrap together and share one ground height, so
+   * a run looks at about a hundred spots, not thousands. It also goes over an
+   * eighth of the patches again, as land and lakes change under them.
    */
-  place(cx: number, cz: number, load: number): void {
+  place(cx: number, cz: number, load = 1): void {
     const a = this.drops.array as Float32Array;
     const h = this.home;
+    const total = PATCHES * PATCHES;
+    const slice = Math.min(total, Math.ceil((total / 8) * load));
     let looked = 0;
-    const slice = Math.min(RAIN_COUNT * load, RAIN_SLICE * load);
-    const refreshFrom = this.next;
-    for (let i = 0; i < RAIN_COUNT; i++) {
-      const hx = h[i * 4]! * RAIN_SIZE;
-      const hz = h[i * 4 + 2]! * RAIN_SIZE;
-      // His loop: the drop's spot moved by whole squares to sit around the view (exact between
-      // wraps, so a drop that has not wrapped keeps the ground it has).
-      const x = hx + RAIN_SIZE * Math.round((cx - hx) / RAIN_SIZE);
-      const z = hz + RAIN_SIZE * Math.round((cz - hz) / RAIN_SIZE);
-      const due = (i - refreshFrom + RAIN_COUNT) % RAIN_COUNT < slice;
-      if (due || x !== this.cellX[i] || z !== this.cellZ[i]) {
-        a[i * 4 + 1] = Math.max(
-          this.world.height(x, z),
-          this.world.waterLevel(x, z),
-        );
-        this.cellX[i] = x;
-        this.cellZ[i] = z;
-        looked++;
+    for (let k = 0; k < total; k++) {
+      const mx = ((k % PATCHES) + 0.5) * PATCH;
+      const mz = (Math.floor(k / PATCHES) + 0.5) * PATCH;
+      // His loop, for a whole patch: moved by whole squares to sit around the view.
+      const ox = RAIN_SIZE * Math.round((cx - mx) / RAIN_SIZE);
+      const oz = RAIN_SIZE * Math.round((cz - mz) / RAIN_SIZE);
+      const moved = ox !== this.offsetX[k] || oz !== this.offsetZ[k];
+      if (!moved && (k - this.next + total) % total >= slice) continue;
+      this.offsetX[k] = ox;
+      this.offsetZ[k] = oz;
+      looked++;
+      const y = Math.max(
+        this.world.height(mx + ox, mz + oz),
+        this.world.waterLevel(mx + ox, mz + oz),
+      );
+      for (const i of this.patches[k]!) {
+        a[i * 4] = h[i * 4]! * RAIN_SIZE + ox;
+        a[i * 4 + 1] = y;
+        a[i * 4 + 2] = h[i * 4 + 2]! * RAIN_SIZE + oz;
       }
-      a[i * 4] = x;
-      a[i * 4 + 2] = z;
     }
-    // Heavy setting: the whole look-up again, as many times as asked (real work, same result).
-    for (let k = RAIN_SLICE * load; k > RAIN_COUNT; k -= RAIN_COUNT) {
-      for (let i = 0; i < RAIN_COUNT; i++)
-        a[i * 4 + 1] = Math.max(
-          this.world.height(a[i * 4]!, a[i * 4 + 2]!),
-          this.world.waterLevel(a[i * 4]!, a[i * 4 + 2]!),
-        );
-      looked += RAIN_COUNT;
-    }
-    this.next = (this.next + RAIN_SLICE) % RAIN_COUNT;
+    this.next = (this.next + slice) % total;
     this.lookups = looked;
     this.drops.needsUpdate = true;
+    this.placed = true;
   }
 
   dispose(): void {

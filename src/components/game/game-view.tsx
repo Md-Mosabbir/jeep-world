@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AirHud } from '@/components/hud/air-hud';
 import { BoostMeter } from '@/components/hud/boost-meter';
 import { FriendsPanel } from '@/components/friends/friends-panel';
+import { StatsView } from '@/components/hud/stats-view';
 import { Notice } from '@/components/hud/notice';
 import { ControlsPanel } from '@/components/menu/controls-panel';
 import { HomeMenu } from '@/components/menu/home-menu';
@@ -85,6 +86,7 @@ export function GameView() {
         <>
           <AirHud read={game.air} />
           <BoostMeter read={game.readout} />
+          <StatsView read={game.stats} />
           <RaceHud session={game.session} />
           <button type="button" className="stage-menu" onClick={() => setScreen('home')}>Menu</button>
         </>

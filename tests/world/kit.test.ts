@@ -61,7 +61,7 @@ describe("prop kit", () => {
   });
 
   it("puts every kind somewhere along a few km of road, and nothing on the road itself", () => {
-    const all = plan();
+    const all = plan(3, 0, 100);
     const seen = new Set<KitKind>(all.map((p) => p.kind));
     // Landmarks (turbines, ramps, gantries...) come from planLandmarks, tested in road.test.ts.
     for (const k of KIT_KINDS)

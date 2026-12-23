@@ -6,11 +6,11 @@ import { Autopilot, Vehicle } from '../../src/game/vehicle';
 import { Boost } from '../../src/game/scene/boost';
 
 /** Full throttle down the road for `seconds`, the autopilot steering. */
-function drive(seconds: number, boost: boolean) {
+function drive(seconds: number, boost: boolean, from = 0) {
   const w = new World(1337);
   const v = new Vehicle(w);
   const pilot = new Autopilot(w);
-  v.placeOnRoad(0);
+  v.placeOnRoad(from);
   let top = 0;
   for (let i = 0; i < seconds * 60; i++) {
     const steer = pilot.input(v).steer;
@@ -18,6 +18,17 @@ function drive(seconds: number, boost: boolean) {
     top = Math.max(top, v.speed);
   }
   return { v, top, w, pilot };
+}
+
+/** Where the road stays nearest to one slope for the next 450 m, so the jeep keeps its wheels down. */
+function calmRoad(): number {
+  const w = new World(1337);
+  const y = Array.from({ length: 2000 }, (_, i) => w.roadHeight(i * 10));
+  const bend = y.map((h, i) => Math.abs((y[i - 1] ?? h) - 2 * h + (y[i + 1] ?? h)));
+  const worst = (i: number) => Math.max(...bend.slice(i, i + 45));
+  let best = 1;
+  for (let i = 1; i < 1950; i++) if (worst(i) < worst(best)) best = i;
+  return best * 10;
 }
 
 beforeAll(loadRapier);
@@ -34,7 +45,7 @@ describe("Bruno Simon's boost port", () => {
   });
 
   it('coasts back down to the normal top speed once let go, without a jump', () => {
-    const { v, pilot } = drive(6, true);
+    const { v, pilot } = drive(6, true, calmRoad());
     let prev = v.speed;
     let biggestDrop = 0;
     for (let i = 0; i < 6 * 60; i++) {

@@ -84,8 +84,8 @@ export class Simplex2 {
     return 70 * n;
   }
 
-  /** Fractal sum of `octaves` layers, each at double frequency and `gain` amplitude. Roughly [-1, 1]. */
-  fbm(x: number, y: number, octaves: number, gain = 0.5): number {
+  /** Fractal sum of `octaves` layers, each `finer` than the last and at `gain` its amplitude. Roughly [-1, 1]. */
+  fbm(x: number, y: number, octaves: number, gain = 0.5, finer = 2): number {
     let sum = 0;
     let amp = 1;
     let norm = 0;
@@ -94,7 +94,7 @@ export class Simplex2 {
       sum += amp * this.noise(x * f, y * f);
       norm += amp;
       amp *= gain;
-      f *= 2;
+      f *= finer;
     }
     return sum / norm;
   }
@@ -162,28 +162,25 @@ export class World {
     return (this.roadX(z + 1) - this.roadX(z - 1)) / 2;
   }
 
-  /** Rolling hills before the road is cut in. */
-  hills(x: number, z: number): number {
-    // Domain warp so ridges bend instead of lining up on the noise grid.
-    const wx = x + 30 * this.n2.noise(x / 600, z / 600);
-    const wz = z + 30 * this.n2.noise(x / 600 + 31.4, z / 600 - 12.1);
-    const rolling = this.n1.fbm(wx / 380, wz / 380, 4, 0.45) * 30;
-    // Mid-size rounded hills, the ones the road climbs over and the eye reads as "hilly".
-    const knolls = this.n3.fbm(wx / 140 + 7.7, wz / 140 - 2.3, 2, 0.4) * 11;
-    // Bigger ridges only in some regions, so there are open valleys too.
-    const region = smooth(-0.1, 0.45, this.n2.noise(wx / 1500, wz / 1500));
-    const r = 1 - Math.abs(this.n1.noise(wx / 900 + 17.2, wz / 900 - 3.9));
-    const ridges = r * r * 40 * region;
-    const bumps = this.n3.noise(x / 35, z / 35) * 0.5;
-    return rolling + knolls + ridges + bumps - 8;
+  /**
+   * The hills before the road is cut in, after Bruno Simon's infinite-world
+   * (Workers/Terrain.js): layers of noise, then the square of it, so most land
+   * lies in calm valleys and a few places rise into mountains.
+   * Ours: lower near the road, and some knolls and bumps to jump off.
+   */
+  hills(x: number, z: number, layers = 6): number {
+    const n = this.n1.fbm(x * 0.003, z * 0.003, layers, 0.45, 2.05);
+    const wild = 0.4 + 0.6 * smooth(25, 260, Math.abs(x - this.roadX(z)));
+    const knolls = this.n3.fbm(x / 140 + 7.7, z / 140 - 2.3, 2, 0.4) * 8;
+    return Math.sign(n) * n * n * 180 * wild + knolls + this.n3.noise(x / 35, z / 35) * 0.5;
   }
 
-  /** Road bed height at depth z: the hills along the centre line, smoothed so the road rolls gently. */
+  /** Road bed height at depth z: the hills along the centre line, broad shapes only and smoothed, so the road rolls gently. */
   roadHeight(z: number): number {
     let sum = 0;
     for (let k = -2; k <= 2; k++) {
       const zz = z + k * 15;
-      sum += this.hills(this.roadX(zz), zz);
+      sum += this.hills(this.roadX(zz), zz, 3);
     }
     return sum / 5;
   }
@@ -365,6 +362,12 @@ export class World {
   waterLevel(x: number, z: number): number {
     const w = this.water(x, z);
     return w && w.depth > 0 ? w.lake.level : -Infinity;
+  }
+
+  /** The level of the lake over (x, z), or null; cheaper than water(), for land seen from afar. */
+  lakeLevel(x: number, z: number): number | null {
+    const l = this.lakeIn(Math.floor(x / LAKE_CELL), Math.floor(z / LAKE_CELL));
+    return l && this.lakeDistance(l, x, z) < 1 ? l.level : null;
   }
 
   water(x: number, z: number): { lake: Lake; depth: number; d: number } | null {

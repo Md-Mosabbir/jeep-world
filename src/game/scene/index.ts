@@ -65,6 +65,7 @@ import {
 } from "./plan";
 import { Props } from "./props";
 import { Landmarks } from "./landmarks";
+import { FarLand } from "./farland";
 import { SiteField } from "./site-field";
 import { Decals, markKind } from "./decals";
 import { SnowCover } from "./snow";
@@ -498,6 +499,9 @@ export async function createDemo(
     quality.segments,
   );
 
+  // Mountains far away, in tiles that get coarser with distance.
+  const farLand = new FarLand(world, ground, shading, quality.fog);
+
   const propsGroup = new Group();
   scene.add(propsGroup);
   const maxChunks = Math.ceil(Math.PI * (quality.radius + 1.6) ** 2) + 6;
@@ -598,7 +602,7 @@ export async function createDemo(
   const lightnings = new Lightnings(world, scene as unknown as Group);
 
   // --- Cameras -------------------------------------------------------------
-  const camera = new PerspectiveCamera(FOV, 1, 0.3, 1000);
+  const camera = new PerspectiveCamera(FOV, 1, 0.3, 4000);
   camera.layers.enable(1);
   const look = new Vector3();
   const mapCam = new OrthographicCamera(
@@ -718,8 +722,19 @@ export async function createDemo(
         /* private mode: the best lasts this visit */
       }
     }
-    // The weather's state moves every frame (cheap); its drops and strikes are the weather job.
+    // The weather moves every frame (cheap), so rain and lightning never hang in the air.
+    // Only keeping the drops around the jeep is a job.
     const w = weather.advance(dt);
+    rain.apply(w, dt);
+    lightnings.step(
+      dt,
+      w.lightning,
+      vehicle.x,
+      vehicle.z,
+      vehicle.forwardX,
+      vehicle.forwardZ,
+      vehicle.speed,
+    );
     // The year moves every frame (cheap); the snow and leaves follow in the seasons job.
     seasons.advance(dt, w.snow, w.rain + Math.max(0, w.temperature) / 30);
     landmarks.fade(dt);
@@ -781,6 +796,8 @@ export async function createDemo(
     _boostTarget.set(vehicle.x, vehicle.y, vehicle.z);
     boost.speedLines.update(held ? 1 / 60 : dt, t, _boostTarget, camera);
     field.focus(vehicle.x, vehicle.z);
+    farLand.focus(vehicle.x, vehicle.z);
+    farLand.update(vehicle.x, vehicle.z, field.reach(vehicle.x, vehicle.z), seasons.state.snow);
     boards.update(vehicle.x, vehicle.z);
     // The field sits a little ahead of the jeep, where the camera looks.
     // The wide field leans further ahead: little of it is behind the camera.
@@ -841,7 +858,6 @@ export async function createDemo(
 
   // --- Jobs ------------------------------------------------------------------
   let lastDust = Number.NaN;
-  let lastWeather = Number.NaN;
   let lastLandmarks = Number.NaN;
   let lastDecals = Number.NaN;
   let lastSeasons = Number.NaN;
@@ -922,7 +938,10 @@ export async function createDemo(
       .forEach((c) => props.place(c));
   };
   const layers: Record<JobName | "draw", Layer> = {
-    terrain: new CpuLayer(() => field.build(1, 4)),
+    // Near ground first; then a few rows of the far land.
+    terrain: new CpuLayer(() => {
+      if (field.build(1, 4) === 0) farLand.build(frameDt > 0.05 ? 12 : 3);
+    }),
     props: new CpuLayer(() => {
       // More at a time when frames are long anyway, as with the grass.
       plantNearest(Math.min(8, Math.max(2, Math.round(frameDt * 40))));
@@ -968,31 +987,14 @@ export async function createDemo(
           );
       }
     }),
-    weather: new CpuLayer((t) => {
-      const dt =
-        held || Number.isNaN(lastWeather)
-          ? 1 / 60
-          : Math.min(0.1, Math.max(0, t - lastWeather));
-      lastWeather = t;
-      const w = weather.state;
-      rain.apply(w, dt);
-      // The drops loop in a square a little ahead of the jeep, where the camera looks.
-      if (rain.active)
-        rain.place(
-          vehicle.x + vehicle.forwardX * 20,
-          vehicle.z + vehicle.forwardZ * 20,
-          loads.weather,
-        );
-      lightnings.step(
-        dt,
-        w.lightning,
-        vehicle.x,
-        vehicle.z,
-        vehicle.forwardX,
-        vehicle.forwardZ,
-        vehicle.speed,
-      );
-    }),
+    // The drops loop in a square a little ahead of the jeep, where the camera looks.
+    weather: new CpuLayer(() =>
+      rain.place(
+        vehicle.x + vehicle.forwardX * 20,
+        vehicle.z + vehicle.forwardZ * 20,
+        loads.weather,
+      ),
+    ),
     landmarks: new CpuLayer((t) => {
       const dt = since(t, lastLandmarks);
       lastLandmarks = t;
@@ -1132,7 +1134,7 @@ export async function createDemo(
   };
 
   const hasWork: Partial<Record<JobName, () => boolean>> = {
-    terrain: () => field.pending > 0,
+    terrain: () => field.pending > 0 || farLand.pending > 0,
     props: () => {
       for (const c of field.chunks.values())
         if (c.mesh && !c.propsPlaced) return true;
@@ -1175,11 +1177,7 @@ export async function createDemo(
     // Waits like a blocked process while sound is off, muted or not yet unlocked.
     audio: () => sound !== null && soundActive(),
     // Waits while the sky is clear: no drops to move, no strikes to start.
-    weather: () =>
-      weather.state.rain > 0.001 ||
-      rain.active ||
-      lightnings.active ||
-      weather.state.lightning > 0,
+    weather: () => rain.active,
   };
   const optional: JobName[] = [
     "terrain",
@@ -1250,6 +1248,8 @@ export async function createDemo(
   // --- Warm-up: the whole neighbourhood exists before the first frame -------
   beforeBatch(0);
   field.build(Infinity);
+  farLand.focus(vehicle.x, vehicle.z);
+  farLand.build(Infinity);
   for (const c of field.chunks.values())
     if (c.mesh && !c.propsPlaced) props.place(c);
   props.flush();
@@ -1303,6 +1303,7 @@ export async function createDemo(
       renderer.setPixelRatio(Math.min(dpr, q.pixelRatio) * renderScale);
       // The view distance can shrink live; the prop pools were sized for the starting tier.
       field.setRadius(Math.min(q.radius, field.maxRadius));
+      farLand.reach = haze.reach = q.fog;
       applySize(cssW, cssH);
     },
     setRenderScale(sc) {
@@ -1437,6 +1438,7 @@ export async function createDemo(
         strikes: lightnings.strikes,
         rainLookups: rain.lookups,
         lakesInView: field.lakesInView,
+        farTiles: farLand.shown,
         nearBoard: boards.nearest(),
         season: seasons.state.name,
         seasonMode: seasons.mode,
@@ -1458,6 +1460,7 @@ export async function createDemo(
     },
     dispose() {
       field.dispose();
+      farLand.dispose();
       props.dispose();
       boards.dispose();
       landmarks.dispose();

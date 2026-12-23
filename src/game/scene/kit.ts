@@ -1303,11 +1303,11 @@ function planEverything(
     const side = h(34) < 0.5 ? -1 : 1;
     const x = world.roadX(z) + side * (26 + 26 * h(35));
     if (
-      h(32) < 0.6 &&
+      h(32) < 0.8 &&
       inside(x, z) &&
       dry(x, z) &&
-      world.height(x, z) > world.roadHeight(z) + 1.5 &&
-      world.normalY(x, z, 3) > 0.9 &&
+      world.height(x, z) > world.roadHeight(z) + 0.8 &&
+      world.normalY(x, z, 3) > 0.88 &&
       world.forest(x, z) < 0.55
     ) {
       // Sails (local +z) face the road.

@@ -19,7 +19,7 @@ export type Bindings = Record<Action, readonly string[]>;
 
 export const ACTION_NAMES = Object.keys(ACTIONS) as Action[];
 /** Keys the game itself uses, which can't be given to an action. */
-export const RESERVED = ['Escape', 'KeyM', 'KeyF'];
+export const RESERVED = ['Escape', 'KeyM', 'KeyF', 'KeyI'];
 const STORE = 'jeep-world-controls';
 const OLD_STORE = 'jeep-world-keys';
 

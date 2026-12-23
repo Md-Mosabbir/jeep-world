@@ -23,7 +23,7 @@ export class Fog {
   constructor(
     private readonly cycle: DayCycle,
     /** How far there is land to see, in metres. */
-    private readonly reach: number,
+    public reach: number,
     /** The driver's camera. The minimap's own one is so high up that all would be fog. */
     eye: Node<'vec3'>,
   ) {

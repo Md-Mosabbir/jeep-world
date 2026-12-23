@@ -162,3 +162,7 @@ project in HTML and CSS and rendered to PNG. The lettering uses Bricolage
 Grotesque (SIL Open Font License 1.1, via Fontsource). The play-button and
 camera marks are simple shapes drawn by us that point to Md's own YouTube and
 Instagram pages.
+
+## Infinite World
+
+The height formula of the hills (`src/game/scene/terrain.ts`) and the way far land splits into finer tiles near the jeep (`src/game/scene/farland.ts`) follow Bruno Simon's [infinite-world](https://github.com/brunosimon/infinite-world). Its `package.json` gives the licence as ISC; the repository has no licence file.

@@ -382,6 +382,22 @@ export class ChunkField {
     return done;
   }
 
+  /** How far from (x, z) the built ground reaches on every side. */
+  reach(x: number, z: number): number {
+    const r = this.radius + 1;
+    let least = Infinity;
+    for (let j = -r; j <= r; j++)
+      for (let i = -r; i <= r; i++) {
+        const cx = this.fx + i;
+        const cz = this.fz + j;
+        if (this.chunks.get(chunkKey(cx, cz))?.mesh) continue;
+        const dx = Math.max(0, cx * CHUNK_SIZE - x, x - (cx + 1) * CHUNK_SIZE);
+        const dz = Math.max(0, cz * CHUNK_SIZE - z, z - (cz + 1) * CHUNK_SIZE);
+        least = Math.min(least, dx * dx + dz * dz);
+      }
+    return Math.sqrt(least);
+  }
+
   /** Whether the chunk under (x, z) has a mesh yet. */
   hasGround(x: number, z: number): boolean {
     return !!this.chunks.get(

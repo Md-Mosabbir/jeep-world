@@ -10,6 +10,7 @@ import { attachControls } from './input/controls';
 import { isTouchScreen } from './input/touchpad';
 import { startScene } from './live';
 import type { AirView } from './scene/airscore';
+import { readStats, type Stats } from './stats';
 import { isQualityName } from './scene/quality';
 import type { World } from './scene/terrain';
 import { Session } from './session';
@@ -30,6 +31,8 @@ export interface Game {
   /** True: the player drives. False: the menu is open and the autopilot drives. */
   setPlaying(on: boolean): void;
   setBindings(b: Bindings): void;
+  /** Frame rate and what each job costs, for the stats view. */
+  stats: () => Stats;
   /** The air-time score right now. */
   air: () => AirView;
   /** Friends and races. */
@@ -117,6 +120,7 @@ export async function startGame(stage: HTMLElement, onFault: (why: string) => vo
     session: friends,
     world: demo.world,
     where: () => ({ x: vehicle.x, z: vehicle.z, heading: vehicle.heading }),
+    stats: () => readStats(run),
     air: () => demo.air,
     readout: () => ({
       boost: vehicle.boost.level,

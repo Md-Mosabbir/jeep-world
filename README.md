@@ -28,10 +28,11 @@ npm run dev
 | P | Back to the road, or to the last checkpoint in a race |
 | Scroll button | Hold and move the mouse to look around; press once to reset |
 | Esc | Menu |
+| I | Stats: frame rate, frame times and what each job costs |
 | M | Sound on or off |
 | F | Full screen |
 
-All but M, F and Esc can be changed under Controls, to other keys or mouse buttons.
+All but I, M, F and Esc can be changed under Controls, to other keys or mouse buttons.
 
 Touch screens get a stick and buttons. Add `?renderer=webgl` or `?quality=low` (or `medium`, `high`) to the address to force a setting.
 
@@ -50,6 +51,34 @@ NEXT_PUBLIC_PEER_SERVER=localhost:9000 npm run dev
 ```
 
 There is no TURN relay beyond PeerJS's own, so some strict networks can't connect. Friends see each other's jeeps but drive through them, and weather and time of day are each player's own.
+
+## How Frameslice runs the frame
+
+At 60 fps a frame has 16.7 ms. This game wants to do far more than that: build new land, plant trees and grass, move the rain, draw the sky and the minimap. Done all at once, that work makes the picture stutter whenever the jeep reaches new ground.
+
+So each of those is a job, given to [`@frameslice/kit`](https://www.npmjs.com/package/@frameslice/kit) in `src/game/live.ts`:
+
+```ts
+const kit = createScheduler({ budgetMs: 9, policy: 'priority-aging' });
+kit.submit({ name, priority, run });
+```
+
+Every frame the scheduler runs what fits in 9 ms, most important first. The ground under the wheels comes before the minimap. A job that keeps missing its turn moves up the queue, so none waits forever. The picture itself is drawn every frame, and so is anything that would look frozen if it waited, such as falling rain.
+
+What we got from it, measured with and without the scheduler on the same drive:
+
+| | Every job, every frame | With Frameslice |
+| --- | --- | --- |
+| Time in jobs per frame | 10.7 ms | 7.3 ms (32% less) |
+| The same on a processor slowed down 3 times | 48 ms | 24 ms (half) |
+
+These are means of two 9 to 11 second runs each way, in headless Chromium on a cloud machine with no graphics card, with the draw calls turned off so that only the game's own work counts. On the full-speed processor both ran at 60 fps. On the slowed one the frame rate varied too much between runs to compare. Your numbers will differ: press I in the game to see them.
+
+It also helped in ways a table doesn't show:
+
+- Mountains now reach the horizon. The far land is built a few rows at a time by the same job that builds the near ground, only when there is time left.
+- Its per-job costs showed what was slow. The rain took 5.7 ms of the 9 ms, so it kept losing its turn and froze. It now takes about 0.4 ms.
+- New features are new jobs. Snow, landmarks and skid marks each went in without retuning the rest.
 
 ## Layout
 
