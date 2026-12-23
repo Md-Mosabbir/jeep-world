@@ -86,7 +86,7 @@ export async function startGame(stage: HTMLElement, onFault: (why: string) => vo
   }, 500);
   const controls = attachControls(
     stage,
-    { input: i => demo.setInput(i), reset: () => demo.backToRoad() },
+    { input: i => demo.setInput(i), reset: () => demo.backToRoad(), look: o => demo.setLook(o) },
     loadBindings(),
   );
   const stops = [

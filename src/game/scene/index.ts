@@ -72,6 +72,7 @@ import {
 } from "./plan";
 import { Props } from "./props";
 import { Landmarks } from "./landmarks";
+import { SiteField } from "./site-field";
 import { Decals, markKind } from "./decals";
 import { SnowCover } from "./snow";
 import { SeasonClock, SEASON_LENGTH, type SeasonName } from "./seasons";
@@ -125,6 +126,7 @@ export { SEASON_NAMES, type SeasonName } from "./seasons";
 import { type HeavyJob } from "./plan";
 import type { SoundState } from "../audio/jeep-sound";
 import { AirScore, type AirView } from "./airscore";
+import type { Orbit } from "../input/look";
 import { loadRapier } from "../physics/rapier";
 
 /** Staleness (frames since a job last ran) at which the minimap starts to grey out, and is fully grey. */
@@ -247,6 +249,8 @@ export interface Demo {
   /** The air-time score: this jump, the last one and the best. */
   readonly air: AirView;
   setAutopilot(on: boolean): void;
+  /** Turns the chase camera round the jeep; zeros put it behind. */
+  setLook(o: Orbit): void;
   /** Puts the jeep back on the road, level with where it is. */
   backToRoad(): void;
   readonly autopilot: boolean;
@@ -511,11 +515,16 @@ export async function createDemo(
     shadows: quality.shadowMap > 0,
     shading,
     night: cycle.night,
+    addSolid: (s) => vehicle.physics.addSolid(s),
   });
   const landmarks = new Landmarks(world, props.kit, propsGroup, cycle.night, (s) =>
     vehicle.physics.addSolid(s),
   );
+  const sites = new SiteField(world, props.kit, propsGroup, shading, quality.shadowMap > 0, (s) =>
+    vehicle.physics.addSolid(s),
+  );
   field.onDrop = (c) => {
+    sites.release(c);
     props.release(c);
     landmarks.release(c);
   };
@@ -615,6 +624,9 @@ export async function createDemo(
    * front of a level camera that stays the same distance away.
    */
   let camHeading = Number.NaN;
+  const orbit: Orbit = { yaw: 0, pitch: 0 };
+  /** The orbit on show, easing towards the one asked for. */
+  const view: Orbit = { yaw: 0, pitch: 0 };
   const placeCamera = (dt: number) => {
     const chase = viewAngle === null;
     const want = chase ? vehicle.travelHeading : vehicle.heading;
@@ -627,8 +639,11 @@ export async function createDemo(
     const fx = Math.sin(camHeading);
     const fz = Math.cos(camHeading);
     // A fixed angle around the jeep (for looking at the car), else the chase camera.
-    const a = chase ? 0 : (viewAngle! * Math.PI) / 180;
-    const back = chase ? 8.5 : 5.2;
+    const ease = dt <= 0 ? 1 : 1 - Math.exp(-dt * 14);
+    view.yaw += (orbit.yaw - view.yaw) * ease;
+    view.pitch += (orbit.pitch - view.pitch) * ease;
+    const a = chase ? view.yaw : (viewAngle! * Math.PI) / 180;
+    const back = chase ? 8.5 * Math.cos(view.pitch) : 5.2;
     const bx = fx * Math.cos(a) - fz * Math.sin(a);
     const bz = fz * Math.cos(a) + fx * Math.sin(a);
     const cx = vehicle.x;
@@ -636,7 +651,7 @@ export async function createDemo(
     const cz = vehicle.z;
     const wantX = cx - bx * back;
     const wantZ = cz - bz * back;
-    let wantY = cy + (chase ? 3.4 : 1.5);
+    let wantY = cy + (chase ? 3.4 + 8.5 * Math.sin(view.pitch) : 1.5);
     wantY = Math.max(wantY, world.height(wantX, wantZ) + 1.6);
     const p = camera.position;
     if (chase) {
@@ -644,7 +659,8 @@ export async function createDemo(
       p.x = wantX;
       p.z = wantZ;
       p.y = dt <= 0 ? wantY : p.y + (wantY - p.y) * (1 - Math.exp(-dt * 6));
-      p.y = Math.min(cy + 6, Math.max(cy + 1.4, p.y));
+      const tilt = 8.5 * Math.sin(view.pitch);
+      p.y = Math.min(cy + 6 + Math.max(0, tilt), Math.max(cy + 1.4 + Math.min(0, tilt), p.y));
     } else {
       const k = dt <= 0 ? 1 : 1 - Math.exp(-dt * 4.5);
       p.x += (wantX - p.x) * k;
@@ -652,7 +668,11 @@ export async function createDemo(
       p.y += (wantY - p.y) * k;
     }
     p.y = Math.max(p.y, world.height(p.x, p.z) + 1.2);
-    if (chase) look.set(cx + fx * 4, cy + 0.8, cz + fz * 4);
+    // Under a cave's roof, stay under it.
+    p.y = Math.min(p.y, world.ceiling(p.x, p.z) - 0.7);
+    // Looking around, the jeep stays in the middle.
+    const ahead = 4 * Math.max(0, Math.cos(view.yaw)) * Math.cos(view.pitch);
+    if (chase) look.set(cx + fx * ahead, cy + 0.8, cz + fz * ahead);
     else look.set(cx, cy + 0.35, cz);
     camera.lookAt(look);
     camPos.value.copy(p);
@@ -971,6 +991,7 @@ export async function createDemo(
       for (const c of field.chunks.values()) {
         if (c.mesh && !c.landmarksPlaced) {
           landmarks.place(c);
+          sites.place(c);
           if (++n >= 2) break;
         }
       }
@@ -1233,7 +1254,10 @@ export async function createDemo(
     if (c.mesh && !c.propsPlaced) props.place(c);
   props.flush();
   for (const c of field.chunks.values())
-    if (c.mesh && !c.landmarksPlaced) landmarks.place(c);
+    if (c.mesh && !c.landmarksPlaced) {
+      landmarks.place(c);
+      sites.place(c);
+    }
   props.kit.flush();
   snowCover.settle(
     field.chunks.values(),
@@ -1301,6 +1325,12 @@ export async function createDemo(
     },
     setAutopilot(on) {
       autopilot = on;
+    },
+    setLook(o) {
+      // Whole turns make no difference, so a reset takes the short way back.
+      if (o.yaw === 0) view.yaw -= Math.round(view.yaw / (2 * Math.PI)) * 2 * Math.PI;
+      orbit.yaw = o.yaw;
+      orbit.pitch = o.pitch;
     },
     backToRoad() {
       vehicle.placeOnRoad(vehicle.z);
@@ -1412,6 +1442,7 @@ export async function createDemo(
       props.dispose();
       boards.dispose();
       landmarks.dispose();
+      sites.dispose();
       decals.dispose();
       grass.dispose();
       tracks.dispose();

@@ -12,7 +12,8 @@ import {
   type Group,
   type Material,
 } from "three/webgpu";
-import { PALETTE, linear, mixRgb } from "./palette";
+import { mixColour } from "../world/biomes";
+import { linear, mixRgb } from "./palette";
 import { LAKE_CELL, type Lake, type World } from "./terrain";
 
 export const CHUNK_SIZE = 64;
@@ -30,15 +31,14 @@ export interface Chunk {
   snow: number;
 }
 
-// Bruno Simon's floor colours (folio-2025 Terrain.js, MIT): his grass, and the dry end of his dirt gradient.
+// Bruno Simon's floor colours (folio-2025 Terrain.js, MIT): the dry end of his dirt gradient.
 const C = {
-  grass: linear(0xb8b62e),
   dirt: linear(0xffa94e),
   // His water gradient (by depth): dirt at the shore, then turquoise, then deep blue.
   shallow: linear(0x5bc2b9),
   deep: linear(0x13375f),
-  rock: linear(PALETTE.rock),
-  rockDark: linear(PALETTE.rockDark),
+  cave: linear(0x5d4a68),
+  caveDark: linear(0x3c2f4c),
 };
 
 export const chunkKey = (cx: number, cz: number) => `${cx},${cz}`;
@@ -130,8 +130,16 @@ export function buildChunkGeometry(
             ? mixRgb(C.dirt, C.shallow, b / 0.3)
             : mixRgb(C.shallow, C.deep, Math.min(1, (b - 0.3) / 0.6));
       } else if (kind === "dirt") c = C.dirt;
-      else if (kind === "rock") c = mixRgb(C.rock, C.rockDark, mt);
-      else c = C.grass;
+      else if (kind === "cave") c = mixRgb(C.cave, C.caveDark, mt);
+      else {
+        const w = world.biomes(x, z);
+        // Badlands rock shows its layers.
+        const layer = mt * (1 - w.badlands) + (Math.floor(y / 2.2) % 2 === 0 ? 0 : 1) * w.badlands;
+        c =
+          kind === "rock"
+            ? mixRgb(mixColour(w, "rock"), mixColour(w, "rockDark"), layer)
+            : mixColour(w, "floor");
+      }
       grs[k] = kind === "grass" || kind === "dry" ? 1 : 0;
       col[k * 3] = c[0];
       col[k * 3 + 1] = c[1];

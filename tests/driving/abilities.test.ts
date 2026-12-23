@@ -3,6 +3,7 @@ import { AIR, TurnCounter, airSpin } from '../../src/game/abilities/air-control'
 import { BoostMeter } from '../../src/game/abilities/boost';
 import { Drift } from '../../src/game/abilities/drift';
 import { defaultBindings, keyName, readBindings, rebind } from '../../src/game/input/bindings';
+import { Look } from '../../src/game/input/look';
 import type { V3 } from '../../src/game/physics/math';
 
 const DT = 1 / 120;
@@ -21,14 +22,21 @@ describe('boost meter', () => {
     expect(refill(true, true)).toBeGreaterThan(refill(true, false));
   });
 
-  it('empties in about three seconds, then comes back', () => {
+  it('is free on the ground: it never runs out and the meter keeps filling', () => {
+    const m = new BoostMeter();
+    m.level = 0;
+    for (let i = 0; i < 1200; i++) expect(m.step(DT, true, false, false)).toBe(true);
+    expect(m.level).toBe(1);
+  });
+
+  it('empties in the air after a few seconds, then comes back', () => {
     const m = new BoostMeter();
     let on = 0;
-    while (m.step(DT, true, false, false)) on += DT;
-    expect(on).toBeGreaterThan(2.7);
-    expect(on).toBeLessThan(3.3);
-    for (let i = 0; i < 240; i++) m.step(DT, false, false, false);
-    expect(m.step(DT, true, false, false)).toBe(true);
+    while (m.step(DT, true, true, false)) on += DT;
+    expect(on).toBeGreaterThan(4);
+    expect(on).toBeLessThan(9);
+    for (let i = 0; i < 240; i++) m.step(DT, false, true, true);
+    expect(m.step(DT, true, true, false)).toBe(true);
   });
 });
 
@@ -65,7 +73,29 @@ describe('air control', () => {
   });
 });
 
+describe('looking around', () => {
+  it('turns while held, stays there, and one press puts it back', () => {
+    const l = new Look();
+    l.move(100, 0);
+    expect(l.orbit.yaw).toBe(0);
+    l.press();
+    l.move(100, 40);
+    l.release();
+    expect(l.orbit.yaw).not.toBe(0);
+    l.press();
+    l.release();
+    expect(l.orbit).toEqual({ yaw: 0, pitch: 0 });
+  });
+});
+
 describe('key bindings', () => {
+  it('takes mouse buttons, and can add a key beside the ones there', () => {
+    const b = rebind(defaultBindings(), 'boost', 'Mouse0', true);
+    expect(b.boost).toEqual(['ShiftLeft', 'ShiftRight', 'Mouse0']);
+    expect(keyName('Mouse0')).toBe('Left mouse');
+    expect(defaultBindings().reset).toEqual(['KeyP']);
+  });
+
   it('moves a key from one action to another, and leaves the menu key alone', () => {
     const b = rebind(defaultBindings(), 'jump', 'Space');
     expect(b.jump).toEqual(['Space']);

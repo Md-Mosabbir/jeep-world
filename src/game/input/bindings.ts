@@ -1,4 +1,4 @@
-/** Which key does what. The player can change these; they are kept in this browser. */
+/** Which key or mouse button does what. The player can change these; they are kept in this browser. */
 export const ACTIONS = {
   forward: { label: 'Drive, nose down in the air', keys: ['KeyW', 'ArrowUp'] },
   back: { label: 'Brake and reverse, nose up in the air', keys: ['KeyS', 'ArrowDown'] },
@@ -9,7 +9,8 @@ export const ACTIONS = {
   rollLeft: { label: 'Roll left', keys: ['KeyQ'] },
   rollRight: { label: 'Roll right', keys: ['KeyE'] },
   jump: { label: 'Jump', keys: ['KeyC'] },
-  reset: { label: 'Back to the road', keys: ['KeyR'] },
+  reset: { label: 'Back to the road', keys: ['KeyP'] },
+  look: { label: 'Look around (hold and move the mouse, press to reset)', keys: ['Mouse1'] },
 } as const satisfies Record<string, { label: string; keys: readonly string[] }>;
 
 export type Action = keyof typeof ACTIONS;
@@ -18,18 +19,22 @@ export type Bindings = Record<Action, readonly string[]>;
 export const ACTION_NAMES = Object.keys(ACTIONS) as Action[];
 /** Keys the game itself uses, which can't be given to an action. */
 export const RESERVED = ['Escape', 'KeyM', 'KeyF'];
-const STORE = 'jeep-world-keys';
+const STORE = 'jeep-world-controls';
+const OLD_STORE = 'jeep-world-keys';
 
 export function defaultBindings(): Bindings {
   return Object.fromEntries(ACTION_NAMES.map(a => [a, ACTIONS[a].keys])) as unknown as Bindings;
 }
 
-/** Gives `key` to one action, taking it from any other. */
-export function rebind(b: Bindings, action: Action, key: string): Bindings {
+/** The most keys one action can have. */
+export const MAX_KEYS = 3;
+
+/** Gives `key` to one action, taking it from any other. With `add`, the action keeps the keys it had. */
+export function rebind(b: Bindings, action: Action, key: string, add = false): Bindings {
   if (RESERVED.includes(key)) return b;
   const next = { ...b };
   for (const a of ACTION_NAMES) next[a] = next[a].filter(k => k !== key);
-  next[action] = [key];
+  next[action] = add ? [...next[action], key].slice(-MAX_KEYS) : [key];
   return next;
 }
 
@@ -50,7 +55,11 @@ export function readBindings(text: string | null): Bindings {
 
 export function loadBindings(): Bindings {
   try {
-    return readBindings(localStorage.getItem(STORE));
+    const saved = localStorage.getItem(STORE);
+    if (saved !== null) return readBindings(saved);
+    // Saved before "back to the road" moved off R.
+    const old = readBindings(localStorage.getItem(OLD_STORE));
+    return old.reset.join() === 'KeyR' ? { ...old, reset: ACTIONS.reset.keys } : old;
   } catch {
     return defaultBindings();
   }
@@ -64,8 +73,14 @@ export function saveBindings(b: Bindings): void {
   }
 }
 
+const MOUSE = ['Left mouse', 'Scroll button', 'Right mouse', 'Mouse back', 'Mouse forward'];
+
+/** The code of a mouse button, in the style of keyboard codes. */
+export const mouseCode = (button: number) => `Mouse${button}`;
+
 /** A short name for a key code: KeyW is W, ArrowUp is Up. */
 export function keyName(code: string): string {
+  if (code.startsWith('Mouse')) return MOUSE[Number(code.slice(5))] ?? code;
   return code
     .replace(/^(Key|Digit|Arrow)/, '')
     .replace(/^(Shift|Control|Alt|Meta)(Left|Right)$/, '$2 $1')

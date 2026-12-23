@@ -1,11 +1,13 @@
-/** Turns held keys and the touch pad into one DriveInput. */
+/** Turns held keys, mouse buttons and the touch pad into one DriveInput. */
 import type { DriveInput } from '../vehicle';
-import { ACTION_NAMES, type Action, type Bindings } from './bindings';
+import { ACTION_NAMES, mouseCode, type Action, type Bindings } from './bindings';
+import { Look, type Orbit } from './look';
 import { isTouchScreen, mountTouchPad, type PadState } from './touchpad';
 
 export interface DriveSink {
   input(i: DriveInput): void;
   reset(): void;
+  look(o: Orbit): void;
 }
 
 export interface Controls {
@@ -36,6 +38,9 @@ const typing = (e: KeyboardEvent) =>
 
 export function attachControls(stage: HTMLElement, sink: DriveSink, start: Bindings): Controls {
   const held = new Set<Action>();
+  /** Several keys may share an action, so it ends when the last one is let go. */
+  const pressed = new Set<string>();
+  const look = new Look();
   let enabled = false;
   let byKey = new Map<string, Action>();
   let pad: PadState = { throttle: 0, steer: 0, pitch: 0, active: false, boost: false, drift: false, jump: false };
@@ -44,6 +49,8 @@ export function attachControls(stage: HTMLElement, sink: DriveSink, start: Bindi
   };
   const clear = () => {
     held.clear();
+    pressed.clear();
+    look.release();
     if (enabled) send();
   };
   const setBindings = (b: Bindings) => {
@@ -57,19 +64,49 @@ export function attachControls(stage: HTMLElement, sink: DriveSink, start: Bindi
     send();
   });
 
-  const down = (e: KeyboardEvent) => {
-    if (!enabled || typing(e) || e.metaKey) return;
-    const a = byKey.get(e.code);
-    if (!a) return;
-    e.preventDefault();
-    if (e.repeat) return;
+  const press = (code: string): boolean => {
+    const a = byKey.get(code);
+    if (!a) return false;
+    if (pressed.has(code)) return true;
+    pressed.add(code);
     if (a === 'reset') sink.reset();
+    else if (a === 'look') look.press();
     held.add(a);
     send();
+    return true;
   };
-  const up = (e: KeyboardEvent) => {
-    const a = byKey.get(e.code);
-    if (a && held.delete(a)) send();
+  const release = (code: string) => {
+    if (!pressed.delete(code)) return;
+    const a = byKey.get(code);
+    if (!a || [...pressed].some(k => byKey.get(k) === a)) return;
+    if (a === 'look') {
+      look.release();
+      sink.look(look.orbit);
+    }
+    held.delete(a);
+    send();
+  };
+  const down = (e: KeyboardEvent) => {
+    if (!enabled || typing(e) || e.metaKey) return;
+    if (press(e.code)) e.preventDefault();
+  };
+  const up = (e: KeyboardEvent) => release(e.code);
+  const overButton = (e: MouseEvent) => e.target instanceof Element && !!e.target.closest('button, a, input');
+  // Mouse events, not pointer events: those only report the first button when several are held.
+  const mouseDown = (e: MouseEvent) => {
+    if (enabled && !overButton(e) && press(mouseCode(e.button))) e.preventDefault();
+  };
+  const mouseUp = (e: MouseEvent) => {
+    if (enabled && byKey.has(mouseCode(e.button)) && !overButton(e)) e.preventDefault();
+    release(mouseCode(e.button));
+  };
+  const mouseMove = (e: MouseEvent) => {
+    if (!enabled || !held.has('look')) return;
+    look.move(e.movementX, e.movementY);
+    sink.look(look.orbit);
+  };
+  const menu = (e: MouseEvent) => {
+    if (enabled && byKey.has('Mouse2')) e.preventDefault();
   };
   const touched = (e: PointerEvent) => {
     if (enabled && e.pointerType === 'touch') touchpad.show(true);
@@ -78,11 +115,17 @@ export function attachControls(stage: HTMLElement, sink: DriveSink, start: Bindi
   window.addEventListener('keyup', up);
   window.addEventListener('blur', clear);
   stage.addEventListener('pointerdown', touched);
+  stage.addEventListener('mousedown', mouseDown);
+  window.addEventListener('mouseup', mouseUp);
+  window.addEventListener('mousemove', mouseMove);
+  stage.addEventListener('contextmenu', menu);
   return {
     setBindings,
     setEnabled(on) {
       clear();
       enabled = on;
+      look.reset();
+      sink.look(look.orbit);
       touchpad.show(on && isTouchScreen());
       if (on) send();
     },
@@ -92,6 +135,10 @@ export function attachControls(stage: HTMLElement, sink: DriveSink, start: Bindi
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', clear);
       stage.removeEventListener('pointerdown', touched);
+      stage.removeEventListener('mousedown', mouseDown);
+      window.removeEventListener('mouseup', mouseUp);
+      window.removeEventListener('mousemove', mouseMove);
+      stage.removeEventListener('contextmenu', menu);
     },
   };
 }

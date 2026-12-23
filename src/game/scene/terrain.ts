@@ -7,6 +7,12 @@
  * Coordinates: metres, y up. The road runs along +z forever, weaving in x.
  */
 
+import { SPECS, strongest, weigh, type Biome, type Weights } from '../world/biomes';
+import { CAVE, PAD_REACH, ROOF, Sites, caveCoords, caveCut, caveFloor, type Cave } from '../world/sites';
+import { hash2 } from './hash';
+
+export { hash2 };
+
 // ---------------------------------------------------------------- noise
 
 /** Small seeded PRNG (mulberry32). */
@@ -19,14 +25,6 @@ export function rng(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-/** Integer hash of two ints and a seed, as a float in [0, 1). */
-export function hash2(x: number, z: number, seed = 0): number {
-  let h = Math.imul(x | 0, 374761393) ^ Math.imul(z | 0, 668265263) ^ Math.imul(seed | 0, 2246822519);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
 }
 
 const F2 = 0.5 * (Math.sqrt(3) - 1);
@@ -113,7 +111,7 @@ const smooth = (e0: number, e1: number, x: number) => {
 export const ROAD_HALF_WIDTH = 3.2;
 export const ROAD_BLEND = 11;
 
-export type Ground = 'grass' | 'dry' | 'dirt' | 'rock' | 'water';
+export type Ground = 'grass' | 'dry' | 'dirt' | 'rock' | 'water' | 'sand' | 'snow' | 'clay' | 'moss' | 'cave';
 
 /** A round lake: centre, shore radius, surface height and depth at the centre. */
 export interface Lake {
@@ -140,12 +138,15 @@ export class World {
   private readonly n3: Simplex2;
 
   private readonly lakes = new Map<number, Lake | null>();
+  /** Structures and caves. */
+  readonly sites: Sites;
 
   constructor(seed = 1337) {
     this.seed = seed;
     this.n1 = new Simplex2(seed);
     this.n2 = new Simplex2(seed + 101);
     this.n3 = new Simplex2(seed + 202);
+    this.sites = new Sites(this);
   }
 
   /** x of the road's centre line at depth z. Two slow sines and a little noise: it weaves but never loops. */
@@ -195,9 +196,85 @@ export class World {
     return smooth(ROAD_HALF_WIDTH, ROAD_BLEND, Math.abs(this.roadDistance(x, z)));
   }
 
-  /** Ground height in metres. */
+  /** How much of each biome there is here. The start of the road is always meadow. */
+  biomes(x: number, z: number): Weights {
+    const home = smooth(420, 160, Math.hypot(x, z));
+    const wx = x + 45 * this.n1.noise(x / 210, z / 210);
+    const wz = z + 45 * this.n1.noise(x / 210 - 40, z / 210 + 40);
+    const warm = this.n2.noise(wx / 1050 + 91.3, wz / 1050 - 17.9);
+    const wet = this.n3.noise(wx / 1050 - 33.1, wz / 1050 + 60.2);
+    return weigh(warm * (1 - home), wet * (1 - home));
+  }
+
+  biome(x: number, z: number): Biome {
+    return strongest(this.biomes(x, z));
+  }
+
+  /** What the biome adds to the hills: dunes, mesas, peaks. Nothing near the road. */
+  private relief(x: number, z: number): number {
+    const far = smooth(14, 55, Math.abs(this.roadDistance(x, z)));
+    if (far === 0) return 0;
+    const w = this.biomes(x, z);
+    let h = 0;
+    if (w.desert > 0.02) {
+      const ridge = 1 - Math.abs(this.n3.noise(x / 95 + 5, z / 55));
+      h += w.desert * ridge * ridge * 7;
+    }
+    if (w.badlands > 0.02) {
+      const m = this.n1.fbm(x / 150 - 8, z / 150 + 3, 2);
+      h += w.badlands * (13 * smooth(0.02, 0.12, m) + 11 * smooth(0.34, 0.42, m));
+    }
+    if (w.snow > 0.02) {
+      const ridge = 1 - Math.abs(this.n2.noise(x / 260 + 3, z / 260 - 9));
+      h += w.snow * ridge ** 3 * 38;
+    }
+    return h * far;
+  }
+
+  /** Whether a lake lies within `room` metres. */
+  nearLake(x: number, z: number, room: number): boolean {
+    const r = 36 * LAKE_REACH + room;
+    for (let j = Math.floor((z - r) / LAKE_CELL); j <= Math.floor((z + r) / LAKE_CELL); j++)
+      for (let i = Math.floor((x - r) / LAKE_CELL); i <= Math.floor((x + r) / LAKE_CELL); i++) {
+        const l = this.lakeIn(i, j);
+        if (l && Math.hypot(l.x - x, l.z - z) < l.r * LAKE_REACH + room) return true;
+      }
+    return false;
+  }
+
+  /** Ground height in metres, with structures' level ground and the caves cut in. */
   height(x: number, z: number): number {
-    let h = this.hills(x, z);
+    let h = this.surface(x, z);
+    for (const s of this.sites.structuresNear(x, z, 45)) {
+      const d = Math.hypot(x - s.x, z - s.z) / s.radius;
+      if (d < PAD_REACH) h += (s.level - h) * smooth(PAD_REACH, 1, d);
+    }
+    for (const c of this.sites.cavesNear(x, z)) {
+      const { t, side } = caveCoords(c, x, z);
+      const cut = caveCut(t, side);
+      if (cut > 0) h += (Math.min(h, caveFloor(c, t)) - h) * cut;
+    }
+    return h;
+  }
+
+  /** The cave (x, z) is in, if any. */
+  caveAt(x: number, z: number): { cave: Cave; t: number; side: number } | null {
+    for (const cave of this.sites.cavesNear(x, z)) {
+      const { t, side } = caveCoords(cave, x, z);
+      if (caveCut(t, side) > 0.02) return { cave, t, side };
+    }
+    return null;
+  }
+
+  /** The height of the roof over (x, z), or Infinity under the sky. */
+  ceiling(x: number, z: number): number {
+    const c = this.caveAt(x, z);
+    return c && c.t > ROOF[0] && c.t < ROOF[1] ? caveFloor(c.cave, c.t) + CAVE.headroom : Infinity;
+  }
+
+  /** The land itself, before structures and caves. */
+  surface(x: number, z: number): number {
+    let h = this.hills(x, z) + this.relief(x, z);
     // Lakes: a round basin, blended back into the hills around it.
     const cx = Math.floor(x / LAKE_CELL);
     const cz = Math.floor(z / LAKE_CELL);
@@ -310,9 +387,12 @@ export class World {
     if (w && w.d < 1) return 'water';
     // A bare shore around the water, in his orange dirt.
     if (w && w.d < 1.12) return 'dirt';
+    if (this.caveAt(x, z)) return 'cave';
     const d = Math.abs(this.roadDistance(x, z));
     if (d < ROAD_HALF_WIDTH + 0.6 + this.n3.noise(x / 3, z / 3) * 0.5) return 'dirt';
     if (normalY < 0.8 + this.n3.noise(x / 9, z / 9) * 0.04) return 'rock';
+    const land = SPECS[this.biome(x, z)].ground;
+    if (land !== 'grass') return land;
     if (this.n2.noise(x / 150, z / 150) + this.n3.noise(x / 31, z / 31) * 0.25 > 0.35) return 'dry';
     return 'grass';
   }
@@ -331,7 +411,9 @@ export class World {
   canGrow(x: number, z: number): boolean {
     if (Math.abs(this.roadDistance(x, z)) <= ROAD_HALF_WIDTH + 2.5) return false;
     const w = this.water(x, z);
-    return !w || w.d > 1.2;
+    if (w && w.d <= 1.2) return false;
+    if (this.sites.structuresNear(x, z, 45).some(s => Math.hypot(x - s.x, z - s.z) < s.radius + 3)) return false;
+    return !this.caveAt(x, z);
   }
 
   /** Up component of the surface normal, by central differences. */

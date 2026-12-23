@@ -16,17 +16,13 @@
  */
 import {
   BoxGeometry,
-  BufferAttribute,
   BufferGeometry,
   ConeGeometry,
   CylinderGeometry,
   DodecahedronGeometry,
   DoubleSide,
-  Euler,
   IcosahedronGeometry,
   OctahedronGeometry,
-  Matrix4,
-  Quaternion,
   SphereGeometry,
   TorusGeometry,
   Vector3,
@@ -48,6 +44,10 @@ import {
   step,
   vec3,
 } from "three/tsl";
+import { Builder, at } from "./builder";
+import { PLANTS, type PlantKind } from "../world/plants";
+import { STRUCTURES, STRUCTURE_KINDS, type StructureKind } from "../world/structures";
+import { blueprintGeometry } from "../world/blueprint";
 import {
   defaultMaterial,
   InstancePool,
@@ -67,101 +67,12 @@ import {
   rampZ,
 } from "./road";
 
+export { Builder, at };
+
 type RGB = readonly [number, number, number];
 const C = (hex: number): RGB => linear(hex);
 
 // ------------------------------------------------------------------ builder
-
-interface PartOpts {
-  /** Colour of faces pointing up (|normal.y| > 0.7), e.g. a lighter cut end or a mossy top. */
-  top?: RGB;
-  glow?: number;
-  spin?: number;
-  /** A number per part (e.g. which flower head), for a colour picked in the shader. 0 = keep its colour. */
-  tag?: number;
-}
-
-/**
- * Collects triangles from three's primitives, each placed by a matrix and
- * painted one colour, into one non-indexed geometry with flat normals.
- */
-export class Builder {
-  private pos: number[] = [];
-  private col: number[] = [];
-  private glow: number[] = [];
-  private spin: number[] = [];
-  private tag: number[] = [];
-  private readonly a = new Vector3();
-  private readonly b = new Vector3();
-  private readonly c = new Vector3();
-  private readonly n = new Vector3();
-
-  add(g: BufferGeometry, m: Matrix4, colour: RGB, o: PartOpts = {}): this {
-    const geo = g.index ? g.toNonIndexed() : g;
-    geo.applyMatrix4(m);
-    const p = geo.getAttribute("position");
-    for (let i = 0; i < p.count; i += 3) {
-      this.a.fromBufferAttribute(p, i);
-      this.b.fromBufferAttribute(p, i + 1);
-      this.c.fromBufferAttribute(p, i + 2);
-      this.n
-        .subVectors(this.c, this.b)
-        .cross(this.b.clone().sub(this.a).negate())
-        .normalize();
-      const rgb = o.top && Math.abs(this.n.y) > 0.7 ? o.top : colour;
-      for (const v of [this.a, this.b, this.c]) {
-        this.pos.push(v.x, v.y, v.z);
-        this.col.push(rgb[0], rgb[1], rgb[2]);
-        this.glow.push(o.glow ?? 0);
-        this.spin.push(o.spin ?? 0);
-        this.tag.push(o.tag ?? 0);
-      }
-    }
-    if (geo !== g) geo.dispose();
-    g.dispose();
-    return this;
-  }
-
-  get triangles(): number {
-    return this.pos.length / 9;
-  }
-
-  build(): BufferGeometry {
-    const g = new BufferGeometry();
-    g.setAttribute(
-      "position",
-      new BufferAttribute(new Float32Array(this.pos), 3),
-    );
-    g.setAttribute("color", new BufferAttribute(new Float32Array(this.col), 3));
-    g.setAttribute("glow", new BufferAttribute(new Float32Array(this.glow), 1));
-    g.setAttribute("spin", new BufferAttribute(new Float32Array(this.spin), 1));
-    g.setAttribute("tag", new BufferAttribute(new Float32Array(this.tag), 1));
-    g.computeVertexNormals();
-    g.computeBoundingSphere();
-    return g;
-  }
-}
-
-const _q = new Quaternion();
-const _e = new Euler();
-/** A placement matrix: position, rotation (x, y, z in radians), scale. */
-export function at(
-  x: number,
-  y: number,
-  z: number,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-  sx = 1,
-  sy = sx,
-  sz = sx,
-): Matrix4 {
-  return new Matrix4().compose(
-    new Vector3(x, y, z),
-    _q.setFromEuler(_e.set(rx, ry, rz)),
-    new Vector3(sx, sy, sz),
-  );
-}
 
 /** A tiny seeded random for building shapes (not for placement, which uses hash2 on world cells). */
 function seeded(seed: number): () => number {
@@ -1204,7 +1115,10 @@ export const FUN_KINDS = [
   "lanterns",
   "stand",
 ] as const satisfies readonly KitKind[];
-export type KitKind = (typeof KIT_KINDS)[number];
+export type KitKind = (typeof KIT_KINDS)[number] | PlantKind | StructureKind;
+/** Biome plants and structures, made from blueprints (see src/game/world). */
+export const PLANT_KINDS = Object.keys(PLANTS) as PlantKind[];
+export const ALL_KINDS: readonly KitKind[] = [...KIT_KINDS, ...PLANT_KINDS, ...STRUCTURE_KINDS];
 /** The kinds the "landmarks" job places (see planLandmarks); the "props" job places the rest. */
 export const LANDMARK_KINDS = [
   "turbine",
@@ -1233,7 +1147,30 @@ interface KindSpec {
   shadows?: boolean;
 }
 
+/** Room for a whole view full of one biome: 64 squares of 8 m, times the chance on each. */
+const PLANTS_PER_CHUNK: Record<PlantKind, number> = {
+  cactus: 6,
+  deadTree: 4,
+  pine: 13,
+  iceSpike: 1.6,
+  hoodoo: 2.6,
+  bigMushroom: 7,
+  crystal: 1.5,
+};
+
 const KINDS: Record<KitKind, KindSpec> = {
+  ...(Object.fromEntries(
+    PLANT_KINDS.map((kind) => [
+      kind,
+      { geometry: () => blueprintGeometry(PLANTS[kind]), perChunk: PLANTS_PER_CHUNK[kind], shadows: true, glowAlways: true },
+    ]),
+  ) as Record<PlantKind, KindSpec>),
+  ...(Object.fromEntries(
+    STRUCTURE_KINDS.map((kind) => [
+      kind,
+      { geometry: () => blueprintGeometry(STRUCTURES[kind].parts), perChunk: 0.12, shadows: true, glowAlways: true },
+    ]),
+  ) as Record<StructureKind, KindSpec>),
   basalt: { geometry: () => basaltGeometry(11), perChunk: 0.6, shadows: true },
   basaltWide: {
     geometry: () => basaltGeometry(29),
@@ -1364,7 +1301,7 @@ export class Kit {
   private readonly materials: { dispose(): void }[] = [];
 
   constructor(group: Group, opts: KitOptions) {
-    for (const kind of KIT_KINDS) {
+    for (const kind of ALL_KINDS) {
       const spec = KINDS[kind];
       const cap =
         Math.ceil(spec.perChunk * opts.maxChunks * Math.max(1, opts.density)) +
@@ -1457,17 +1394,17 @@ export class Kit {
   }
 
   flush(): void {
-    for (const k of KIT_KINDS) this.pools[k].flush();
+    for (const k of ALL_KINDS) this.pools[k].flush();
   }
 
   counts(): Record<KitKind, number> {
     const out = {} as Record<KitKind, number>;
-    for (const k of KIT_KINDS) out[k] = this.pools[k].used;
+    for (const k of ALL_KINDS) out[k] = this.pools[k].used;
     return out;
   }
 
   dispose(): void {
-    for (const k of KIT_KINDS) {
+    for (const k of ALL_KINDS) {
       const p = this.pools[k];
       p.mesh.removeFromParent();
       p.geometry.dispose();
@@ -1589,7 +1526,7 @@ export function planLandmarks(
  * Where the kit's props go on one chunk. Pure and deterministic: the same
  * chunk always gets the same props, so a chunk dropped and built again matches.
  */
-export function planKit(
+function planEverything(
   world: World,
   cx: number,
   cz: number,
@@ -1891,4 +1828,17 @@ export function planKit(
     }
   }
   return out;
+}
+
+/** Soft green-country things that would look lost in sand or snow. */
+const MEADOW_ONLY = new Set<KitKind>([
+  "hay", "log", "stump", "mushrooms", "windmill",
+  "flowersPink", "flowersGold", "flowersLilac", "flowersMix", "flowersMixTall", "flowersGlow",
+]);
+
+/** Where the kit's props go on one chunk, leaving out what doesn't suit the biome. */
+export function planKit(world: World, cx: number, cz: number, size: number, density: number): Placement[] {
+  return planEverything(world, cx, cz, size, density).filter(
+    (p) => !MEADOW_ONLY.has(p.kind) || world.biome(p.x, p.z) === "meadow",
+  );
 }

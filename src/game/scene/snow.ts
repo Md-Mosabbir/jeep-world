@@ -55,6 +55,7 @@ export function snowAt(
   normalY: number,
   level: number,
 ): number {
+  level = Math.max(level, world.biomes(x, z).snow);
   if (level <= 0.001) return 0;
   const n =
     noise(x, z, 7, world.seed + 991) * 0.7 +
@@ -138,7 +139,14 @@ export class SnowCover {
   born(c: Chunk, level: number): void {
     if (!c.mesh) return;
     c.snow = level;
-    if (level > 0.001) this.write(c);
+    if (level > 0.001 || this.alwaysSnowy(c)) this.write(c);
+  }
+
+  /** Whether a snowfield reaches into this chunk. */
+  private alwaysSnowy(c: Chunk): boolean {
+    for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]] as const)
+      if (this.world.biomes((c.cx + i) * CHUNK_SIZE, (c.cz + j) * CHUNK_SIZE).snow > 0.03) return true;
+    return false;
   }
 
   private lay(c: Chunk, level: number): void {

@@ -34,6 +34,10 @@ import {
   type TreeKind,
 } from "./foliage";
 import { Kit, planKit, type KitKind } from "./kit";
+import { SPECS } from "../world/biomes";
+import { PLANTS, type PlantKind } from "../world/plants";
+import { blueprintSolids } from "../world/blueprint";
+import type { Solid } from "../physics/physics-world";
 import { PALETTE, linear } from "./palette";
 import { hash2, type World } from "./terrain";
 
@@ -125,6 +129,8 @@ const _s = new Vector3();
 const _up = new Vector3(0, 1, 0);
 
 export interface PropsOptions {
+  /** Makes a thing solid; returns how to take it away. */
+  addSolid?: (s: Solid) => () => void;
   /** Chunks that can hold props at once (sizes the pools). */
   maxChunks: number;
   /** Density multiplier (quality). */
@@ -151,6 +157,7 @@ export class Props {
   private readonly rocks: Pool;
   private readonly rockGeo: BufferGeometry;
   private readonly owned = new Map<string, Owned[]>();
+  private readonly solids = new Map<string, (() => void)[]>();
   /** Instances placed but not shown because a pool was full. */
   overflow = 0;
 
@@ -299,6 +306,7 @@ export class Props {
     const w = this.world;
     const f = this.foliage;
     const owned: Owned[] = [];
+    const solids: (() => void)[] = [];
     const cell = 8;
     const cells = CHUNK_SIZE / cell;
     const d = this.opts.density;
@@ -309,6 +317,22 @@ export class Props {
         const gx = c.cx * cells + i;
         const gz = c.cz * cells + j;
         const h = (k: number) => hash2(gx, gz, w.seed + k * 7919);
+        const biome = SPECS[w.biome(x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell)];
+        const g = biome.green * d;
+        // The biome's own plants: at most one on each square.
+        if (biome.plants.length) {
+          const x = x0 + (i + 0.15 + 0.7 * h(31)) * cell;
+          const z = z0 + (j + 0.15 + 0.7 * h(32)) * cell;
+          let r = h(33);
+          for (const [kind, chance] of biome.plants) {
+            if (r < chance * d) {
+              if (w.canGrow(x, z) && w.normalY(x, z, 1.5) > 0.8)
+                this.plant(owned, solids, kind, x, z, 0.75 + 0.7 * h(34), h(35) * 6.283);
+              break;
+            }
+            r -= chance * d;
+          }
+        }
         // Tree: in forests, now and then alone in the open.
         {
           const x = x0 + (i + 0.15 + 0.7 * h(1)) * cell;
@@ -317,7 +341,7 @@ export class Props {
             const fo = w.forest(x, z);
             const ny = w.normalY(x, z, 1.5);
             const p = fo > 0.52 ? 0.45 + (fo - 0.52) * 1.6 : 0.04;
-            if (h(3) < p * d && ny > 0.8) {
+            if (h(3) < p * g && ny > 0.8) {
               const r = h(4);
               const kind: TreeKind =
                 r < 0.4 ? "oak" : r < 0.75 ? "birch" : "cherry";
@@ -331,7 +355,7 @@ export class Props {
           const z = z0 + (j + h(9)) * cell;
           if (
             w.canGrow(x, z) &&
-            h(10) < (0.2 + w.forest(x, z) * 0.25) * d &&
+            h(10) < (0.2 + w.forest(x, z) * 0.25) * g &&
             w.normalY(x, z) > 0.78
           ) {
             const scale = 0.75 + 0.35 * h(11);
@@ -357,6 +381,7 @@ export class Props {
           const p = ny < 0.86 ? 0.45 : 0.09;
           if (
             Math.abs(w.roadDistance(x, z)) > 4.2 &&
+            !w.caveAt(x, z) &&
             h(16) < p * d
           ) {
             const big = h(17) > 0.85;
@@ -376,7 +401,7 @@ export class Props {
           const cx = x0 + (i + h(22)) * cell;
           const cz = z0 + (j + h(23)) * cell;
           if (
-            h(24) < 0.12 * d &&
+            h(24) < 0.12 * g &&
             w.canGrow(cx, cz) &&
             w.ground(cx, cz, w.normalY(cx, cz)) === "grass"
           ) {
@@ -414,7 +439,18 @@ export class Props {
       pool.set(s, p.x, y - p.sink * p.scale, p.z, p.scale, p.yaw, y);
     }
     this.owned.set(c.key, owned);
+    this.solids.set(c.key, solids);
     c.propsPlaced = true;
+  }
+
+  private plant(owned: Owned[], solids: (() => void)[], kind: KitKind, x: number, z: number, scale: number, yaw: number): void {
+    const pool = this.kit.pools[kind];
+    const s = this.slot(owned, pool);
+    if (s < 0) return;
+    const y = this.world.height(x, z);
+    pool.set(s, x, y, z, scale, yaw, y);
+    if (kind in PLANTS && this.opts.addSolid)
+      for (const part of blueprintSolids(PLANTS[kind as PlantKind], [x, y, z], yaw, scale)) solids.push(this.opts.addSolid(part));
   }
 
   /** Gives a dropped chunk's slots back. */
@@ -422,6 +458,8 @@ export class Props {
     const owned = this.owned.get(c.key);
     if (!owned) return;
     for (const [pool, slot] of owned) pool.release(slot);
+    for (const remove of this.solids.get(c.key) ?? []) remove();
+    this.solids.delete(c.key);
     this.owned.delete(c.key);
   }
 
