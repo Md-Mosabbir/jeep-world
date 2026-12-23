@@ -1,0 +1,88 @@
+:root {
+  color-scheme: dark;
+  --ink: #e6e6e6;
+  --line: #3f3f3f;
+  --brand: #e8833a;
+  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #1d1d1d; color: var(--ink);
+  font: 13px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+.stage { position: fixed; inset: 0; }
+#scene { display: block; width: 100%; height: 100%; outline: none; }
+.stage-note { position: absolute; inset: 0; display: grid; place-items: center; padding: 32px; text-align: center; font-size: 16px; }
+.stage-note[hidden] { display: none; }
+.stage-keys { position: absolute; left: 16px; bottom: 16px; margin: 0; display: flex; flex-wrap: wrap; gap: 8px; max-width: calc(100% - 80px);
+  color: #fff; font-size: 13px; line-height: 24px; pointer-events: none; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); }
+.stage-keys span { display: inline-flex; align-items: center; gap: 8px; padding: 0 8px 0 0; border-radius: 4px; background: rgba(29, 29, 29, 0.55); }
+.stage-keys kbd { font: 600 12px/24px var(--sans); padding: 0 8px; border-radius: 4px; background: rgba(230, 230, 230, 0.92); color: #1d1d1d; text-shadow: none; }
+.stage-note:not([hidden]) ~ .stage-keys { display: none; }
+/* Md's boards: their link shows while the jeep drives past one. */
+.stage-board { position: absolute; right: 16px; bottom: 72px; display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 16px; border-radius: 4px; font: 600 13px/24px var(--sans); text-decoration: none;
+  background: rgba(43, 43, 43, 0.92); color: var(--ink); border: 1px solid var(--line); }
+.stage-board:hover { background: #454545; }
+.stage-board:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.stage-board[hidden] { display: none; }
+
+/* Full screen for the game view (fullscreen.ts). */
+.stage-full { position: absolute; right: 16px; bottom: 16px; width: 40px; height: 40px; display: grid; place-items: center;
+  padding: 0; border: 1px solid var(--line); border-radius: 4px; background: rgba(43, 43, 43, 0.88);
+  color: var(--ink); cursor: pointer; }
+.stage-full svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.stage-full span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.stage-full:hover { background: #454545; }
+.stage-full:hover svg { transform: scale(1.08); }
+.stage-full:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.stage-note:not([hidden]) ~ .stage-full { display: none; }
+.stage:fullscreen { width: 100vw; height: 100vh; border: 0; background: #000; }
+.stage.is-full .stage-full { bottom: 16px; right: 16px; }
+.stage.is-full .stage-board { bottom: 70px; right: 16px; }
+@media (prefers-reduced-motion: reduce) { .stage-full:hover svg { transform: none; } }
+/* Full screen without the Fullscreen API (iPhone Safari): the stage fills the window. */
+html.stage-pseudo-full, html.stage-pseudo-full body { overflow: hidden; }
+.stage-turn { display: none; position: absolute; left: 50%; top: 14px; transform: translateX(-50%); margin: 0; padding: 6px 14px; border-radius: 999px;
+  background: rgba(43, 43, 43, 0.9); color: var(--ink); font-size: 13px; white-space: nowrap; pointer-events: none; z-index: 3; }
+@media (orientation: portrait) { .stage.is-full .stage-turn { display: block; } }
+/* Touch controls over the scene (phones and tablets only), after Bruno Simon's:
+   a stick that appears under the left thumb, round buttons on the right. */
+.touchpad { position: absolute; inset: 0; z-index: 2; pointer-events: none; display: none; }
+body.has-touchpad .touchpad { display: block; }
+body.has-touchpad .stage-keys { display: none; }
+body.has-touchpad .stage-full { right: auto; left: 16px; top: 16px; bottom: auto; }
+body.has-touchpad .stage-board { right: 16px; left: auto; top: 16px; bottom: auto; max-width: calc(100% - 160px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.touchpad-zone { position: absolute; left: 0; top: 64px; bottom: 0; width: 55%; pointer-events: auto; touch-action: none; }
+.touchpad-ring { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.28); border: 2px solid rgba(255, 255, 255, 0.75); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3);
+  transition: opacity 0.15s; }
+.touchpad-ring.is-resting { left: 84px; top: calc(100% - 84px); opacity: 0.55; }
+.touchpad-knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85); border: 1px solid rgba(0, 0, 0, 0.35); }
+.touchpad-hint { position: absolute; left: 24px; bottom: 154px; margin: 0; padding: 3px 10px; border-radius: 999px;
+  background: rgba(43, 43, 43, 0.85); color: var(--ink); font-size: 12.5px; white-space: nowrap; }
+.touchpad-hint[hidden] { display: none; }
+.touchpad-buttons { position: absolute; right: 14px; bottom: 14px; display: grid; grid-template-columns: repeat(2, 64px);
+  grid-template-areas: 'auto roll' 'brake boost'; gap: 12px; justify-items: center; pointer-events: auto; }
+.touchpad-btn { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; align-content: center; gap: 1px; padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.8); background: rgba(29, 29, 29, 0.45); color: #fff; font: 600 10.5px/1 var(--sans);
+  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.touchpad-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.touchpad-btn.is-auto { grid-area: auto; }
+.touchpad-btn.is-brake { grid-area: brake; }
+.touchpad-btn.is-roll { grid-area: roll; }
+.touchpad-btn.is-boost { grid-area: boost; background: rgba(232, 131, 58, 0.88); border-color: #fff; color: #1d1d1d; }
+.touchpad-btn.is-down { transform: scale(0.94); background: rgba(29, 29, 29, 0.7); }
+.touchpad-btn.is-boost.is-down { background: var(--brand); }
+.touchpad-btn.is-auto[aria-pressed='true'] { background: var(--brand); color: #1d1d1d; }
+.touchpad-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+/* Ours: the air-time score, top middle of the scene. */
+.air-hud { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 3; min-width: 168px; padding: 8px 14px;
+  background: rgba(43, 43, 43, 0.92); border: 1px solid #3d3d3d; border-radius: 6px; color: #e6e6e6; pointer-events: none;
+  font-family: var(--sans); text-align: center; }
+.air-hud[hidden] { display: none; }
+.air-hud-top { display: flex; align-items: baseline; justify-content: center; gap: 12px; }
+.air-hud-tier { font: 600 16px/24px var(--sans); }
+.air-hud-points { font: 600 16px/24px var(--sans); font-variant-numeric: tabular-nums; color: #e8833a; }
+.air-hud-sub { font-size: 12px; line-height: 16px; color: #a8a8a8; font-variant-numeric: tabular-nums; }
+.air-hud[data-kind='hot'] .air-hud-tier, .air-hud[data-kind='best'] .air-hud-tier { color: #e8833a; }
+.air-hud[data-kind='wiped'] .air-hud-points { color: #a8a8a8; }
