@@ -43,6 +43,11 @@ export interface SoundState {
   muddy: boolean;
   /** 0..1 */
   rain: number;
+  /** Blasts so far, and how loud the last one is here (0..1). */
+  blasts: number;
+  blastLevel: number;
+  /** How fast the world runs: under 1 in slow motion. */
+  pace: number;
   /** Lightning strikes so far. */
   strikes: number;
   /** clear, cloudy, rain, storm, snow. */
@@ -83,6 +88,7 @@ export class JeepSound {
   private tier = -1;
   private scored = -1;
   private strikes = -1;
+  private blasts = -1;
   private splashIn = 0;
   private clock = 0;
 
@@ -113,7 +119,8 @@ export class JeepSound {
     // In the air the wheels spin free: the revs rise.
     const rev = s.airborne ? Math.min(1, frac + 0.35) : frac;
     const load = clamp01(accel / 6) * (s.airborne ? 0.3 : 1) + (s.boosting ? 0.6 : 0);
-    const f = 34 + rev * 52 + g * 4 + (s.boosting ? 10 : 0);
+    // Slow motion drags every note down.
+    const f = (0.4 + 0.6 * s.pace) * (34 + rev * 52 + g * 4 + (s.boosting ? 10 : 0));
     e.saw1.frequency.setTargetAtTime(f, t, 0.06);
     e.saw2.frequency.setTargetAtTime(f * 1.013, t, 0.06);
     e.sub.frequency.setTargetAtTime(f * 0.5, t, 0.06);
@@ -203,6 +210,8 @@ export class JeepSound {
     b.breeze.set(0.035 * (1 - s.rain) * (1 - cold), 320, 1);
     if (this.strikes >= 0 && s.strikes > this.strikes) this.thunder();
     this.strikes = s.strikes;
+    if (this.blasts >= 0 && s.blasts > this.blasts) this.boom(s.blastLevel, s.pace);
+    this.blasts = s.blasts;
   }
 
   /** Stops every sound this made (the synth stays). */
@@ -282,6 +291,18 @@ export class JeepSound {
     // The springs creak as they come back up.
     s.tone({ type: "triangle", freq: 640, freqEnd: 520, level: 0.03 + strength * 0.04, decay: 0.16, delay: 0.09 });
     s.tone({ type: "triangle", freq: 560, freqEnd: 600, level: 0.02 + strength * 0.03, decay: 0.12, delay: 0.24 });
+  }
+
+  private boom(level: number, pace: number): void {
+    if (level < 0.03) return;
+    const s = this.synth;
+    const slow = 0.6 + 0.4 * pace;
+    s.burst({ colour: "white", freq: 5200 * slow, freqEnd: 300, level: 0.35 * level, attack: 0.002, decay: 0.16 });
+    s.tone({ freq: 115 * slow, freqEnd: 24, level: 0.75 * level, decay: 0.55 / slow });
+    s.burst({ colour: "brown", freq: 900 * slow, freqEnd: 60, level: 0.7 * level, decay: 1.1 / slow });
+    // Bits come down.
+    for (let i = 0; i < 4; i++)
+      s.burst({ colour: "pink", type: "bandpass", freq: 700 + Math.random() * 900, level: 0.06 * level, decay: 0.05, delay: 0.5 + Math.random() * 0.7, pan: Math.random() - 0.5 });
   }
 
   private thunder(): void {

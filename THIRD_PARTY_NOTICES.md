@@ -35,6 +35,11 @@ folio-2025, and include material taken from it:
   single-triangle blades wrapped around a moving centre, the blade size
   formula, the perlin height variation, the camera-facing turn, the wind on
   the tip and the shade at the blade base.
+- `src/game/effects` follows his explosives and wind: `ExplosiveCrates.js` and
+  `Explosions.js` (the fuse, the push, the camera's roll), `Fireballs.js` (the
+  ball of fire and its shader), `Time.js` (bullet time and its numbers),
+  `WindLines.js` with `WindLineGeometry.js`, and the behaviour of `Leaves.js`.
+  The crate models and all sounds are our own.
 - `src/game/scene/tracks.ts` ports his `Tracks.js` (the `Track` sample
   history and ribbon shader, and the `Tracks` render target and top-down
   camera) and the way his `World/Terrain.js` lowers the grass where the wheels

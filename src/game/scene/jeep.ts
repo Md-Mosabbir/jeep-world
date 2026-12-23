@@ -6,6 +6,7 @@
  * Worker and in Node). If the file cannot be loaded, plain cylinders stand in.
  * The body is built in code (jeepbody.ts).
  */
+import { wetCoat, type WetLook } from "./wet";
 import {
   BufferAttribute,
   BufferGeometry,
@@ -201,7 +202,7 @@ export class JeepModel {
    * built in code (jeepbody.ts). With `shading`, the car is lit like the
    * rest of the world (Bruno's shading); without it, by the scene's lights.
    */
-  constructor(data: ArrayBuffer | null, shading?: ShadingContext) {
+  constructor(data: ArrayBuffer | null, shading?: ShadingContext, wet?: WetLook) {
     let parts: Part[];
     let fromFile = false;
     try {
@@ -238,6 +239,7 @@ export class JeepModel {
         glowNode: c.a as unknown as Node<"float">,
         glowGain: 1.6,
         groundY: this.base.add(WHEEL.y - WHEEL.r) as unknown as Node<"float">,
+        ...(wet ? { finish: wetCoat(wet) } : {}),
       });
     } else {
       m = new MeshLambertNodeMaterial();

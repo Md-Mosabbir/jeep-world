@@ -37,6 +37,13 @@ All but I, M, F and Esc can be changed under Controls, to other keys or mouse bu
 
 Touch screens get a stick and buttons. Pick Low, Medium or High under Graphics in the menu. `?renderer=webgl` or `?quality=low` (or `medium`, `high`) in the address forces a setting.
 
+## Out in the world
+
+- **Explosives.** TNT crates, fuel barrels, jump mines and boxes of fireworks stand along the road and in the villages. Touch one or land on it: it goes off, sets off its neighbours and throws the jeep. A big blast slows time for a moment (not in races). They come back once you are away.
+- **Weather by place.** Rain wets the jeep and leaves puddles. In the snowfield it falls as snow, and the desert stays dry.
+- **Wind and leaves.** Gusts carry fallen leaves, and so do the jeep and blasts.
+- **Villages.** Each is laid out from its place in the world, so no two are alike.
+
 ## Friends and races
 
 Pick a name under Friends and send the invite link. Up to 8 players share a world. Anyone in it can set up a race: choose a start and a finish on the map, and random checkpoints appear on the way.
@@ -51,7 +58,7 @@ npm run peer
 NEXT_PUBLIC_PEER_SERVER=localhost:9000 npm run dev
 ```
 
-There is no TURN relay beyond PeerJS's own, so some strict networks can't connect. Friends see each other's jeeps but drive through them, and weather and time of day are each player's own.
+There is no TURN relay beyond PeerJS's own, so some strict networks can't connect. Everyone finds the same explosives in the same places, but the blasts are worked out on each player's own machine. Friends see each other's jeeps but drive through them, and weather and time of day are each player's own.
 
 ## How Frameslice runs the frame
 
@@ -90,7 +97,8 @@ It also helped in ways a table doesn't show:
 | `src/game` | The engine, with no React. `start-game.ts` is the way in |
 | `src/game/scene` | Everything drawn, and the frame's jobs |
 | `src/game/physics`, `vehicle`, `abilities` | Rapier, the jeep, and its boost, drift and air control |
-| `src/game/world` | Biomes, structures and caves |
+| `src/game/world` | Biomes, structures, village layouts, caves, and where explosives stand |
+| `src/game/effects` | Explosions, slow motion, leaves and wind lines |
 | `src/game/net` | Friends: codes, messages and rooms |
 | `src/game/race` | Courses, checkpoints and the map |
 | `src/game/session.ts` | Ties friends and races to the scene |

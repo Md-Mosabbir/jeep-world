@@ -1,11 +1,14 @@
 /** Friends' jeeps, moved by the poses that arrive, each with its driver's name over it. */
 import { CanvasTexture, Sprite, SpriteNodeMaterial, type Object3D, type Vector3 } from 'three/webgpu';
+import type { Toucher } from '../effects/bombs';
+import type { Quat } from '../physics/math';
 import { Motion } from '../net/motion';
 import type { Pose } from '../net/protocol';
 import { COLOURS } from '../net/colours';
 import type { Player } from '../net/identity';
 import type { ShadingContext } from './foliage';
 import { JeepModel } from './jeep';
+import type { WetLook } from './wet';
 
 interface Other {
   motion: Motion;
@@ -18,6 +21,9 @@ interface Other {
 /** Labels keep their size on screen from this far on, so a distant friend can still be found. */
 const LABEL_NEAR = 26;
 
+const STILL = [0, 0, 0] as const;
+const headingOf = ([x, y, z, w]: Quat) => Math.atan2(2 * (x * z + w * y), 1 - 2 * (x * x + y * y));
+
 export class OtherJeeps {
   private readonly jeeps = new Map<string, Other>();
   private players = new Map<string, Player>();
@@ -26,6 +32,7 @@ export class OtherJeeps {
     private readonly scene: Object3D,
     private readonly data: ArrayBuffer | null,
     private readonly shading: ShadingContext,
+    private readonly wet: WetLook,
   ) {}
 
   setPlayers(players: readonly Player[]): void {
@@ -37,7 +44,7 @@ export class OtherJeeps {
     if (!this.players.has(code)) return;
     let o = this.jeeps.get(code);
     if (!o) {
-      o = { motion: new Motion(), model: new JeepModel(this.data, this.shading), label: new Sprite(), looks: '' };
+      o = { motion: new Motion(), model: new JeepModel(this.data, this.shading, this.wet), label: new Sprite(), looks: '' };
       // Main view only (the minimap looks down from far above).
       o.label.layers.set(1);
       o.label.renderOrder = 20;
@@ -52,6 +59,12 @@ export class OtherJeeps {
   place(code: string): { x: number; y: number; z: number } | null {
     const p = this.jeeps.get(code)?.motion.place;
     return p ? { x: p[0], y: p[1], z: p[2] } : null;
+  }
+
+  /** Friends' jeeps, for what they can set off. */
+  *touching(): Generator<Toucher> {
+    for (const { motion: { shown: s, known } } of this.jeeps.values())
+      if (known) yield { x: s.x, y: s.y, z: s.z, heading: headingOf(s.quaternion), velocity: STILL };
   }
 
   update(camera: Vector3, tint: Vector3): void {

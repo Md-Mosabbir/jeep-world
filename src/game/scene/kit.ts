@@ -42,6 +42,7 @@ import type { Models } from "./models";
 import type { Town } from "./town";
 import { plantMaterial } from "./plant-material";
 import { MARKET, STRUCTURES, STRUCTURE_KINDS, WINDMILL, type StructureKind } from "../world/structures";
+import { PIECES, PIECE_KINDS, type PieceKind } from "../world/pieces";
 import { blueprintGeometry } from "../world/blueprint";
 import {
   defaultMaterial,
@@ -872,9 +873,9 @@ export const FUN_KINDS = [
   "lanterns",
   "stand",
 ] as const satisfies readonly KitKind[];
-export type KitKind = (typeof KIT_KINDS)[number] | PlantKind | StructureKind;
+export type KitKind = (typeof KIT_KINDS)[number] | PlantKind | StructureKind | PieceKind;
 /** Biome plants and structures, made from blueprints (see src/game/world). */
-export const ALL_KINDS: readonly KitKind[] = [...KIT_KINDS, ...PLANT_KINDS, ...STRUCTURE_KINDS];
+export const ALL_KINDS: readonly KitKind[] = [...KIT_KINDS, ...PLANT_KINDS, ...STRUCTURE_KINDS, ...PIECE_KINDS];
 /** The kinds the "landmarks" job places (see planLandmarks); the "props" job places the rest. */
 export const LANDMARK_KINDS = [
   "turbine",
@@ -914,6 +915,12 @@ const KINDS: Record<KitKind, KindSpec> = {
       { geometry: (town: Town | null) => blueprintGeometry(STRUCTURES[kind].parts, town), perChunk: 0.12, shadows: true, glowAlways: true },
     ]),
   ) as Record<StructureKind, KindSpec>),
+  ...(Object.fromEntries(
+    PIECE_KINDS.map((kind) => [
+      kind,
+      { geometry: (town: Town | null) => blueprintGeometry(PIECES[kind], town), perChunk: 0.3, shadows: true, glowAlways: true },
+    ]),
+  ) as Record<PieceKind, KindSpec>),
   fence: { geometry: fenceGeometry, perChunk: 26, shadows: true },
   log: { geometry: logGeometry, perChunk: 4, shadows: true },
   stump: { geometry: stumpGeometry, perChunk: 4, shadows: true },

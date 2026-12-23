@@ -279,6 +279,8 @@ export interface DefaultMaterialParams {
   glowNode?: Node<"float">;
   /** How much brighter than its base colour a glowing face is (default 1.8). */
   glowGain?: number;
+  /** Ours: a last layer over the lit colour, before the fog (water on the jeep and in the ruts). */
+  finish?: (lit: Node<"vec3">, normal: Node<"vec3">) => Node<"vec3">;
 }
 
 /**
@@ -353,6 +355,7 @@ export function defaultMaterial(
     // Glow (ours): lamps and embers keep their colour, brighter than lit, so the bloom picks them up.
     if (p.glowNode)
       out.assign(mix(out, base.mul(p.glowGain ?? 1.8), p.glowNode.clamp(0, 1)));
+    if (p.finish) out.assign(p.finish(out as unknown as Node<"vec3">, n as unknown as Node<"vec3">));
     // Fog (ours).
     out.assign(mix(out, ctx.fogColor, ctx.fogFactor));
     alpha.lessThan(0.1).discard();

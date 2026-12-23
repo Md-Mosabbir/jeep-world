@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { DataUtils, Group, MeshBasicMaterial } from 'three/webgpu';
-import { float, vec3 } from 'three/tsl';
+import { DataUtils, Group, MeshBasicMaterial, Vector2 } from 'three/webgpu';
+import { float, uniform, vec3 } from 'three/tsl';
 import { Wind, perlinTexture } from '../../src/game/scene/foliage';
-import { GRASS_CELL, GRASS_MAP, Grass, grassKey } from '../../src/game/scene/grass';
+import { GRASS_CELL, GRASS_MAP, Grass, GrassRings, LEASH, grassKey } from '../../src/game/scene/grass';
 import { ChunkField } from '../../src/game/scene/chunks';
 import { World, isGrassy } from '../../src/game/scene/terrain';
 import { BIOMES } from '../../src/game/world/biomes';
@@ -134,5 +134,26 @@ describe("Bruno Simon's grass on our hills", () => {
     expect(grassKey(GRASS_MAP, 0)).toBe(1);
     expect(grassKey(0, -1)).toBe(12);
     expect(grassKey(5, 5)).not.toBe(grassKey(5 + GRASS_MAP, 5));
+  });
+});
+
+describe('the leash', () => {
+  it('keeps the grass where it is until the jeep has gone far enough, then follows', () => {
+    const p = perlinTexture();
+    const center = uniform(new Vector2());
+    const world = new World(1337);
+    const rings = new GrassRings(world, new Group(), { near: 40, nearBlades: 20, far: 80, farBlades: 20, bladeFor: 40 } as never, { shading, wind: new Wind(p), perlin: p, center });
+    rings.follow(100, 50);
+    rings.layout();
+    // Rolling, turning and driving about on the spot moves nothing.
+    for (const [dx, dz] of [[3, 0], [-6, 5], [0, -10], [8, 8]] as const) {
+      rings.follow(100 + dx, 50 + dz);
+      expect(center.value.toArray()).toEqual([100, 50]);
+      expect(rings.ready).toBe(false);
+    }
+    rings.follow(100 + LEASH + 5, 50);
+    expect(center.value.x).toBeCloseTo(105);
+    expect(rings.ready).toBe(true);
+    rings.dispose();
   });
 });

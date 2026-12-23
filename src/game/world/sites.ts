@@ -5,7 +5,8 @@
  */
 import { hash2 } from '../scene/hash';
 import type { Biome } from './biomes';
-import { STRUCTURES, structuresOf, type StructureKind } from './structures';
+import type { Placed } from './layouts';
+import { STRUCTURES, structuresOf, type StructureKind, type StructureSpec } from './structures';
 
 export const STRUCTURE_CELL = 210;
 export const CAVE_CELL = 330;
@@ -32,6 +33,8 @@ export interface Structure {
   yaw: number;
   level: number;
   radius: number;
+  /** 1 is the size it is drawn at. */
+  scale: number;
 }
 
 export interface Cave {
@@ -115,7 +118,9 @@ export class Sites {
     const own = structuresOf(land.biome(spot.x, spot.z)).filter(k => k !== 'stuntPark');
     const kinds: StructureKind[] = [...own, ...own, 'stuntPark'];
     const kind = kinds[Math.floor(h(6) * kinds.length)]!;
-    const { radius } = STRUCTURES[kind];
+    const { radius: drawn, sizes = [1, 1] }: StructureSpec = STRUCTURES[kind];
+    const scale = sizes[0] + (sizes[1] - sizes[0]) * h(9);
+    const radius = drawn * scale;
     spot = this.spot(i, j, STRUCTURE_CELL, near + radius * PAD_REACH, h);
     const { x, z } = spot;
     const room = radius * PAD_REACH;
@@ -130,7 +135,7 @@ export class Sites {
     const hi = Math.max(...hs);
     if (hi - lo > radius * 0.75) return null;
     if (!structuresOf(land.biome(x, z)).includes(kind)) return null;
-    return { kind, x, z, yaw: spot.along + Math.floor(h(7) * 4) * (Math.PI / 2), level: (lo + hi) / 2, radius };
+    return { kind, x, z, yaw: spot.along + Math.floor(h(7) * 4) * (Math.PI / 2), level: (lo + hi) / 2, radius, scale };
   }
 
   /** Beside the road in squares the road crosses, so a drive passes plenty; anywhere in the others. */
@@ -146,6 +151,15 @@ export class Sites {
     }
     return { x: (i + 0.2 + 0.6 * h(3)) * cell, z, along: h(8) * Math.PI * 2 };
   }
+}
+
+/** The pieces a structure is laid out from, each in its place in the world. */
+export function piecesOf(s: Structure, seed: number): Placed[] {
+  const [c, n] = [Math.cos(s.yaw), Math.sin(s.yaw)];
+  const spec: StructureSpec = STRUCTURES[s.kind];
+  return (spec.layout?.(k => hash2(Math.round(s.x) * 3 + k, Math.round(s.z), seed + 9700)) ?? []).map(p => ({
+    ...p, x: s.x + p.x * c + p.z * n, z: s.z + p.z * c - p.x * n, yaw: p.yaw + s.yaw,
+  }));
 }
 
 function firstOf<T>(tries: number, make: (n: number) => T | null): T | null {

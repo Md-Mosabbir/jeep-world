@@ -7,6 +7,7 @@
  *   grass    CPU  lays out the grass tiles around the jeep
  *   tracks   GPU  draws where the wheels went, so the grass lies down there (Bruno's)
  *   dust     CPU  moves the dust puffs behind the wheels and, at night, the fireflies
+ *   leaves   CPU  moves the fallen leaves that are in the air
  *   sky      GPU  repaints the sky panorama (drifting clouds, day and night colours)
  *   minimap  GPU  draws the top-down map in the corner
  *   bloom    GPU  blurs the brightest parts of last frame into a glow
@@ -39,9 +40,13 @@ import {
   attribute,
   color,
   fog,
+  max,
   mix,
+  normalWorld,
   positionWorld,
   renderGroup,
+  smoothstep,
+  texture,
   uniform,
   vec3,
 } from "three/tsl";
@@ -52,7 +57,7 @@ import { createLoad } from "./load";
 import { DayCycle, type TimeName } from "./daycycle";
 import { Dust } from "./dust";
 import { Fireflies } from "./fireflies";
-import { Grass, grassFieldFade } from "./grass";
+import { GrassRings, grassFieldFade } from "./grass";
 import { Gates } from "./gates";
 import { JeepModel } from "./jeep";
 import { OtherJeeps } from "./other-jeeps";
@@ -76,6 +81,7 @@ import {
   MAIN_VIEW_LAYER,
   MAP_LAYER,
   defaultMaterial,
+  perlinTexture,
   type ShadingContext,
 } from "./foliage";
 import { QUALITY, type Quality } from "./quality";
@@ -88,7 +94,7 @@ import { decodePng } from "./png";
 import { World } from "./terrain";
 import { waterMaterial } from "./water";
 import { Autopilot, Vehicle, WHEELS, type DriveInput } from "../vehicle";
-import { WeatherClock, remapClamp, type WeatherName } from "./weather";
+import { WeatherClock, remapClamp, weatherLabel, type WeatherName } from "./weather";
 import { Fog } from "./fog";
 import { Lightnings, RainLines } from "./weatherfx";
 
@@ -120,6 +126,15 @@ export { BOARDS, type NearBoard } from "./boards";
 export { WEATHER_NAMES, type WeatherName } from "./weather";
 export { SEASON_NAMES, type SeasonName } from "./seasons";
 import { type HeavyJob } from "./plan";
+import { SlowMotion } from "../effects/slow-motion";
+import { Explosions } from "../effects/explosions";
+import { Bombs } from "../effects/bombs";
+import { bombGeometry } from "../effects/bomb-shapes";
+import { Leaves } from "../effects/leaves";
+import { WindLines } from "../effects/wind-lines";
+import { BOMBS } from "../world/bombs";
+import { LocalWeather } from "../world/climate";
+import { sheen, type WetLook } from "./wet";
 import type { SoundState } from "../audio/jeep-sound";
 import { AirScore, type AirView } from "./airscore";
 import type { Orbit } from "../input/look";
@@ -242,10 +257,10 @@ export interface Demo {
   readonly gpuLoad: number;
   /** Keys or touch: throttle and steer in -1..1. Used while the autopilot is off. */
   setInput(input: DriveInput): void;
-  /** The wide grass field (true, the default) or the near one bench runs measured with (false). */
-  setGrassWide(on: boolean): void;
   /** The air-time score: this jump, the last one and the best. */
   readonly air: AirView;
+  /** Big blasts slow the world down for a moment. */
+  readonly slowMotion: SlowMotion;
   setAutopilot(on: boolean): void;
   /** Turns the chase camera round the jeep; zeros put it behind. */
   setLook(o: Orbit): void;
@@ -461,8 +476,7 @@ export async function createDemo(
   // Bruno's floor (folio-2025 Floor.js): his shading, with the ground under the grass in shade.
   // Ours: only inside the grass field, so the hills beyond it read as lit grass.
   const grassCenter = uniform(new Vector2()).setGroup(renderGroup);
-  // Width of the grass field on show: the wide one, or the near one in bench runs.
-  const grassWidth = uniform(quality.grassReach).setGroup(renderGroup);
+  const grassWidth = uniform(quality.grass.far).setGroup(renderGroup);
   // Bruno's wheel tracks (Tracks.js): one ribbon per wheel, drawn by the "tracks" job.
   const tracks = new Tracks();
   const wheelTracks = WHEELS.map(() => tracks.add(new Track(0.5)));
@@ -473,6 +487,17 @@ export async function createDemo(
   );
   // Ours: rain darkens the ground, the dirt road more than the grass (wet earth).
   const wet = uniform(0).setGroup(renderGroup);
+  /** The jeep gets wet and dries faster than the ground. */
+  const soaked = uniform(0).setGroup(renderGroup);
+  const clock = uniform(0).setGroup(renderGroup);
+  const jeepWet: WetLook = { amount: soaked, time: clock, cycle };
+  const perlin = perlinTexture(64);
+  // Puddles gather in patches on bare, level ground.
+  const puddles = texture(perlin, worldXZ.mul(0.021)).r
+    .add(texture(perlin, worldXZ.mul(0.09)).r.mul(0.35))
+    .smoothstep(0.7, 0.78)
+    .mul(smoothstep(0.9, 0.98, normalWorld.y))
+    .mul(smoothstep(0.35, 0.8, wet));
   const floorMix = floorGrass.add(attribute("grass", "float").oneMinus());
   // Ours: snow laid per vertex by the seasons job (snow.ts), thinner in the wheel tracks.
   const floorSnow = attribute("snow", "float").mul(
@@ -482,13 +507,21 @@ export async function createDemo(
     colorNode: mix(
       mix(color(0xffa94e), attribute("color", "vec3"), floorMix).mul(
         wet.mul(mix(0.42, 0.18, floorMix.clamp(0, 1))).oneMinus(),
-      ),
+      ).mul(puddles.mul(0.6).oneMinus()),
       vec3(0.9, 0.93, 0.98),
       floorSnow,
     ) as unknown as Node<"vec3">,
     lightBounce: false,
+    // Wet earth shines a little, puddles like glass; rings where drops land would cost more than they show.
+    finish: (lit, normal) => {
+      const bare = floorGrass.mul(0.75).oneMinus().mul(floorSnow.oneMinus());
+      const flat = mix(normal, vec3(0, 1, 0), puddles).normalize();
+      return sheen(lit, flat as unknown as Node<"vec3">, bare.mul(max(wet.mul(0.14), puddles)) as unknown as Node<"float">, cycle, 0.24);
+    },
+    // Darkest under the thick grass near by, lighter where the blades stand further apart.
     shadowNode: floorGrass.mul(
-      grassFieldFade(worldXZ, grassCenter, grassWidth),
+      grassFieldFade(worldXZ, grassCenter, grassWidth).mul(0.45)
+        .add(smoothstep(quality.grass.near * 0.5, quality.grass.near * 0.15, worldXZ.distance(grassCenter)).mul(0.4)),
     ) as unknown as Node<"float">,
   });
   scene.add(ground);
@@ -550,11 +583,8 @@ export async function createDemo(
   });
   field.waterMaterial = water;
 
-  const grass = new Grass(world, scene as unknown as Group, {
-    size: quality.grassSize,
-    subdivisions: quality.grassSubdivisions,
-    reach: quality.grassReach,
-    reachSubdivisions: quality.grassReachSubdivisions,
+  const grass = new GrassRings(world, scene as unknown as Group, quality.grass, {
+    bladeFor: quality.grass.bladeFor,
     fieldSize: grassWidth,
     ground: field,
     shading,
@@ -570,9 +600,9 @@ export async function createDemo(
     cycle.night,
     quality.radius >= 3 ? 140 : 90,
   );
-  const jeep = new JeepModel(await jeepData, shading);
+  const jeep = new JeepModel(await jeepData, shading, jeepWet);
   scene.add(jeep.root);
-  const others = new OtherJeeps(scene, await jeepData, shading);
+  const others = new OtherJeeps(scene, await jeepData, shading, jeepWet);
   const gates = new Gates(scene, world);
   const boost = new Boost(scene as unknown as Group);
   const _boostTarget = new Vector3();
@@ -602,7 +632,42 @@ export async function createDemo(
     mix(cycle.horizon, vec3(0.85, 0.9, 1), 0.4) as unknown as Node<"vec3">,
     props.foliage.wind.direction as unknown as Node<"vec2">,
   );
+  const local = new LocalWeather();
   const lightnings = new Lightnings(world, scene as unknown as Group);
+
+  // --- Bruno's explosives, slow motion, leaves and wind (see src/game/effects) ---
+  const slowMotion = new SlowMotion();
+  const effects = scene as unknown as Group;
+  const explosions = new Explosions(effects, props.foliage.perlin, haze.color, fogFactor);
+  const leaves = new Leaves(
+    {
+      height: (x, z) => field.height(x, z),
+      waterLevel: (x, z) => world.waterLevel(x, z),
+      biome: (x, z) => world.biome(x, z),
+      forest: (x, z) => world.forest(x, z),
+      roadX: (z) => world.roadX(z),
+    },
+    effects,
+    shading,
+    quality.leaves,
+  );
+  const windLines = new WindLines(world, effects, cycle.light);
+  /** Blasts so far, how loud the last was, and how far the camera is knocked over (rad) and how fast. */
+  let blasts = 0;
+  let blastLevel = 0;
+  let camRoll = 0;
+  let camRollSpeed = 0;
+  const bombs = new Bombs(world, effects, shading, quality.shadowMap > 0, bombGeometry, explosions, (b) => {
+    const { reach, push, lift: up } = BOMBS[b.kind];
+    const given = vehicle.blast([b.x, b.y, b.z], reach, push, up);
+    // His: a hard push starts the slow motion.
+    if (given > 3) slowMotion.start();
+    leaves.blow(b.x, b.z, reach * 1.6);
+    const far = Math.hypot(b.x - vehicle.x, b.y - vehicle.y, b.z - vehicle.z);
+    blasts++;
+    blastLevel = 1 / (1 + (far / 22) ** 2);
+    camRollSpeed += remapClamp(far, 2, 15, 1, 0) * 1.4 * (Math.random() < 0.5 ? -1 : 1);
+  });
 
   // --- Cameras -------------------------------------------------------------
   const camera = new PerspectiveCamera(FOV, 1, 0.3, 4000);
@@ -683,6 +748,10 @@ export async function createDemo(
     if (chase) look.set(cx + fx * ahead, cy + 0.8, cz + fz * ahead);
     else look.set(cx, cy + 0.35, cz);
     camera.lookAt(look);
+    // His camera rolls when a blast goes off near it, and swings back.
+    camRollSpeed += (-90 * camRoll - 7 * camRollSpeed) * Math.min(dt, 0.03);
+    camRoll += camRollSpeed * Math.min(dt, 0.03);
+    if (Math.abs(camRoll) > 1e-4) camera.rotateZ(camRoll);
     camPos.value.copy(p);
     sky.dome.position.copy(p);
   };
@@ -695,13 +764,15 @@ export async function createDemo(
   let held = false;
   const _jeepScreen = new Vector3();
   const beforeBatch = (t: number) => {
-    const dt = held
+    const real = held
       ? 1 / 60
       : Number.isNaN(lastT)
         ? 0
         : Math.min(0.1, Math.max(0, t - lastT));
     lastT = t;
-    frameDt = dt;
+    frameDt = real;
+    // Slow motion slows everything but the camera.
+    const dt = slowMotion.step(real);
     vehicle.airControl = !autopilot;
     vehicle.update(
       dt,
@@ -732,7 +803,7 @@ export async function createDemo(
     }
     // The weather moves every frame (cheap), so rain and lightning never hang in the air.
     // Only keeping the drops around the jeep is a job.
-    const w = weather.advance(dt);
+    const w = local.at(weather.advance(dt), world.biomes(vehicle.x, vehicle.z), dt);
     rain.apply(w, dt);
     lightnings.step(
       dt,
@@ -743,8 +814,17 @@ export async function createDemo(
       vehicle.forwardZ,
       vehicle.speed,
     );
+    bombs.step(
+      dt,
+      { x: vehicle.x, y: vehicle.y, z: vehicle.z, heading: vehicle.heading, velocity: vehicle.motion },
+      others.touching(),
+    );
+    explosions.step(dt);
     // The year moves every frame (cheap); the snow and leaves follow in the seasons job.
-    seasons.advance(dt, w.snow, w.rain + Math.max(0, w.temperature) / 30);
+    {
+      const sky = weather.state;
+      seasons.advance(dt, sky.snow, sky.rain + Math.max(0, sky.temperature) / 30);
+    }
     landmarks.fade(dt);
     for (const p of photoWanted) p.frames++;
     // Ours: clouds grey the sky, a charged storm sky a little more.
@@ -754,10 +834,19 @@ export async function createDemo(
     cycle.flash = lightnings.flash;
     // His Wind.js: the wind's strength follows the weather.
     props.foliage.wind.strength.value = remapClamp(w.wind, 0, 1, 0.25, 1.1);
+    const blow = props.foliage.wind.direction.value;
+    windLines.step(dt, vehicle.x + vehicle.forwardX * 8, vehicle.z + vehicle.forwardZ * 8, Math.max(0, w.wind), blow.x, blow.y);
     // Ours: the ground gets wet in the rain and dries more slowly.
-    const wetGoal = Math.min(1, w.rain * 1.4) * (w.snow > 0.3 ? 0.4 : 1);
+    const rainy = Math.min(1, w.rain * 1.4);
+    const wetGoal = rainy * (w.snow > 0.3 ? 0.25 : 1);
     wet.value +=
-      (wetGoal - wet.value) * Math.min(1, dt / (wetGoal > wet.value ? 12 : 35));
+      (wetGoal - wet.value) * Math.min(1, dt / (wetGoal > wet.value ? 6 : 35));
+    // The jeep is soaked within seconds, also by driving through a lake.
+    const lake = world.water(vehicle.x, vehicle.z);
+    const splashed = !!lake && lake.depth > 0 && vehicle.y < world.waterLevel(vehicle.x, vehicle.z) + 0.6;
+    const soak = Math.max(wetGoal, splashed ? 1 : 0);
+    soaked.value += (soak - soaked.value) * Math.min(1, dt / (soak > soaked.value ? 3 : 14));
+    clock.value += dt * (0.25 + Math.min(1, w.rain));
     cycle.advance(dt);
     haze.update();
     sun.color.copy(cycle.lightColor);
@@ -783,7 +872,7 @@ export async function createDemo(
       wheelTracks[i]!.update(t, wx, wz, vehicle.contact[i]!);
     }
     tracks.focusPoint.set(vehicle.x, vehicle.z);
-    placeCamera(dt);
+    placeCamera(real);
     // Bruno's boost ribbons from the back corners, and his speed lines (VisualVehicle and View update).
     const ribbonAlpha = vehicle.boosting ? 1 : 0;
     // Each ribbon leaves from a back corner of the body, at tail-light height. The point is
@@ -807,15 +896,7 @@ export async function createDemo(
     farLand.focus(vehicle.x, vehicle.z);
     farLand.update(vehicle.x, vehicle.z, field.reach(vehicle.x, vehicle.z), seasons.state.snow);
     boards.update(vehicle.x, vehicle.z);
-    // The field sits a little ahead of the jeep, where the camera looks.
-    // The wide field leans further ahead: little of it is behind the camera.
-    const ahead = grass.size * (grass.wide ? 0.3 : 0.18);
-    grass.focusOn(
-      vehicle.x + vehicle.forwardX * ahead,
-      vehicle.z + vehicle.forwardZ * ahead,
-    );
-    // At once, so grass never stands at the height of ground it has left.
-    grass.flush();
+    grass.follow(vehicle.x, vehicle.z);
     camera.updateMatrixWorld();
     grass.view(camera);
     poolView.update(camera, vehicle, cycle.lightDir.value);
@@ -873,8 +954,9 @@ export async function createDemo(
   let lastLandmarks = Number.NaN;
   let lastDecals = Number.NaN;
   let lastSeasons = Number.NaN;
+  let lastLeaves = Number.NaN;
   const since = (t: number, last: number) =>
-    held || Number.isNaN(last) ? 1 / 60 : Math.min(0.1, Math.max(0, t - last));
+    slowMotion.pace * (held || Number.isNaN(last) ? 1 / 60 : Math.min(0.1, Math.max(0, t - last)));
   const muddy = () => {
     const water = world.water(vehicle.x, vehicle.z);
     return (
@@ -961,14 +1043,10 @@ export async function createDemo(
     }),
     grass: new CpuLayer(() => {
       // More at a time when frames are long anyway, so a slow machine catches up too.
-      grass.layout(Infinity, Math.min(6, Math.max(2.5, frameDt * 120)));
-      grass.flush();
+      grass.layout(Math.min(6, Math.max(2.5, frameDt * 120)));
     }),
     dust: new CpuLayer((t) => {
-      const dt =
-        held || Number.isNaN(lastDust)
-          ? 1 / 60
-          : Math.min(0.1, Math.max(0, t - lastDust));
+      const dt = since(t, lastDust);
       lastDust = t;
       for (let i = 0; i < 2; i++) {
         const [x, z] = vehicle.toWorld(i === 0 ? -0.65 : 0.65, -1.25);
@@ -1055,6 +1133,17 @@ export async function createDemo(
       jeep.dirt.value = decals.dirt;
       dust.mud.value = mud ? 1 : 0;
     }),
+    leaves: new CpuLayer((t) => {
+      const dt = since(t, lastLeaves);
+      lastLeaves = t;
+      const { direction, strength } = props.foliage.wind;
+      leaves.step(
+        dt,
+        { x: vehicle.x, y: vehicle.y, z: vehicle.z, velocity: vehicle.motion },
+        { x: direction.value.x, z: direction.value.y, strength: strength.value },
+        wet.value,
+      );
+    }),
     seasons: new CpuLayer((t) => {
       const dt = since(t, lastSeasons);
       lastSeasons = t;
@@ -1090,9 +1179,12 @@ export async function createDemo(
         scored: airScore.view.scored,
         wiped: !!airScore.view.result?.wiped,
         muddy: muddy(),
-        rain: weather.state.rain,
+        rain: local.state.rain,
         strikes: lightnings.strikes,
-        weather: weather.label,
+        blasts,
+        blastLevel,
+        pace: slowMotion.pace,
+        weather: weatherLabel(local.state),
         snow: seasons.state.snow,
       }, dt);
     }),
@@ -1203,6 +1295,7 @@ export async function createDemo(
     "weather",
     "landmarks",
     "decals",
+    "leaves",
     "seasons",
     "photo",
     "audio",
@@ -1276,10 +1369,9 @@ export async function createDemo(
     vehicle.x,
     vehicle.z,
   );
-  grass.layout(Infinity);
-  grass.flush();
-  // Compile the rain and the lightning now, so the first storm does not stall a frame.
-  const weatherMeshes = [rain.mesh, ...lightnings.meshes];
+  grass.layout();
+  // Compile the rain, the lightning and the fire now, so the first storm or blast does not stall a frame.
+  const weatherMeshes = [rain.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), windLines.mesh];
   const shown = weatherMeshes.map((m) => m.visible);
   for (const m of weatherMeshes) m.visible = true;
   // A layer that fails here is compiled by its first drawing instead.
@@ -1335,6 +1427,7 @@ export async function createDemo(
     setInput(input) {
       manual = input;
     },
+    slowMotion,
     setAutopilot(on) {
       autopilot = on;
     },
@@ -1356,17 +1449,13 @@ export async function createDemo(
         field.build(Infinity);
         // The plants and grass close by too; the rest follows over the next frames.
         plantNearest(Infinity, 110);
-        grass.focusOn(x, z);
-        grass.layout(Infinity, 160);
-        grass.flush();
+        grass.follow(x, z);
+        grass.layout(160);
       }
       placeCamera(0);
     },
     backToRoad() {
       vehicle.placeOnRoad(vehicle.z);
-    },
-    setGrassWide(on) {
-      grass.setWide(on);
     },
     get air() {
       return airScore.view;
@@ -1439,11 +1528,11 @@ export async function createDemo(
         jeepModel: jeep.fromFile,
         timeOfDay: cycle.label,
         dayProgress: cycle.progress,
-        weather: weather.label,
+        weather: weatherLabel(local.state),
         weatherMode: weather.mode,
         weatherTime: weather.time,
-        rain: weather.state.rain,
-        lightning: weather.state.lightning,
+        rain: local.state.rain,
+        lightning: local.state.lightning,
         strikes: lightnings.strikes,
         rainLookups: rain.lookups,
         lakesInView: field.lakesInView,
@@ -1481,6 +1570,10 @@ export async function createDemo(
       fireflies.dispose();
       rain.dispose();
       lightnings.dispose();
+      bombs.dispose();
+      explosions.dispose();
+      leaves.dispose();
+      windLines.dispose();
       water.dispose();
       jeep.dispose();
       others.dispose();
@@ -1492,6 +1585,7 @@ export async function createDemo(
       composite.dispose();
       load.dispose();
       terrainMat.dispose();
+      perlin.dispose();
       sceneRT.dispose();
       mapRT.dispose();
       sun.shadow.map?.dispose();

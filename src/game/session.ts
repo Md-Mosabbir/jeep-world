@@ -247,11 +247,13 @@ export class Session {
     if (!race || slot < 0) {
       this.run = null;
       vehicle.boost.burn = 1;
+      this.demo.slowMotion.allowed = true;
       gates.hide();
       this.set({ race: null, results: [], finished: false });
       return this.applyDriver();
     }
     const { at, heading } = gridSpot(world, race.points, slot, race.runners.length);
+    this.demo.slowMotion.allowed = false;
     this.demo.teleport(...at, heading);
     vehicle.boost.level = 1;
     vehicle.boost.burn = RACE_AIR_BURN;

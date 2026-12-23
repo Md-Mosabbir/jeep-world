@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { TOWN_PIECES, painted, readTown } from '../../src/game/scene/town';
 import { blueprintGeometry, blueprintSolids } from '../../src/game/world/blueprint';
+import { PIECES, PIECE_KINDS } from '../../src/game/world/pieces';
 import { MARKET, STRUCTURES, STRUCTURE_KINDS, WINDMILL, type StructureSpec } from '../../src/game/world/structures';
 
 const b = readFileSync(new URL('../../src/game/scene/assets/town.bin', import.meta.url));
@@ -26,12 +27,14 @@ describe('the town kit', () => {
 
   it('builds everything on its level ground, with something to bump into', () => {
     for (const kind of STRUCTURE_KINDS) {
-      const { parts, radius, plants }: StructureSpec = STRUCTURES[kind];
+      const { parts, radius, plants, layout }: StructureSpec = STRUCTURES[kind];
+      if (layout) continue;
       expect(blueprintSolids(parts, [0, 0, 0], 0).length + (plants?.length ?? 0), kind).toBeGreaterThan(3);
       const p = blueprintGeometry(parts, town).getAttribute('position');
       for (let i = 0; i < p.count; i++) expect(Math.max(Math.abs(p.getX(i)), Math.abs(p.getZ(i))), kind).toBeLessThan(radius + 3);
       expect(p.count / 3, kind).toBeLessThan(20000);
     }
+    for (const kind of PIECE_KINDS) expect(blueprintGeometry(PIECES[kind], town).getAttribute('position').count, kind).toBeGreaterThan(30);
     for (const b of [MARKET, WINDMILL]) expect(blueprintGeometry(b, town).getAttribute('position').count).toBeGreaterThan(300);
   });
 });

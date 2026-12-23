@@ -69,7 +69,7 @@ describe("synth without Web Audio", () => {
         rolls: 0,
         muddy: false,
         rain: 0,
-        strikes: 0,
+        blasts: 0, blastLevel: 0, pace: 1, strikes: 0,
         weather: "clear",
         snow: 0,
       },

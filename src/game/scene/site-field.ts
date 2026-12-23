@@ -8,8 +8,9 @@ import type { Solid } from '../physics/physics-world';
 import { mixColour } from '../world/biomes';
 import { axisAngle, rotate } from '../physics/math';
 import { blueprintSolids } from '../world/blueprint';
-import { CAVE, CAVE_CELL, ROOF, STRUCTURE_CELL, caveFloor, cavePoint, type Cave } from '../world/sites';
+import { CAVE, CAVE_CELL, ROOF, STRUCTURE_CELL, caveFloor, cavePoint, piecesOf, type Cave } from '../world/sites';
 import { PLANTS, type PlantSpec } from '../world/plants';
+import { PIECES } from '../world/pieces';
 import { STRUCTURES, type StructureSpec } from '../world/structures';
 import { CHUNK_SIZE, type Chunk } from './chunks';
 import { defaultMaterial, type ShadingContext } from './foliage';
@@ -101,9 +102,13 @@ export class SiteField {
       Math.floor(p.x / CHUNK_SIZE) === c.cx && Math.floor(p.z / CHUNK_SIZE) === c.cz;
     for (const s of this.world.sites.structuresNear(x, z, STRUCTURE_CELL / 2)) {
       if (!mine(s)) continue;
-      this.stand(own, s.kind, s.x, s.level, s.z, 1, s.yaw);
-      for (const part of blueprintSolids(STRUCTURES[s.kind].parts, [s.x, s.level, s.z], s.yaw))
-        own.solids.push(this.addSolid(part));
+      const { parts }: StructureSpec = STRUCTURES[s.kind];
+      if (parts.length) this.stand(own, s.kind, s.x, s.level, s.z, s.scale, s.yaw);
+      for (const part of blueprintSolids(parts, [s.x, s.level, s.z], s.yaw, s.scale)) own.solids.push(this.addSolid(part));
+      for (const p of piecesOf(s, this.world.seed)) {
+        this.stand(own, p.kind, p.x, s.level, p.z, p.scale, p.yaw);
+        for (const part of blueprintSolids(PIECES[p.kind], [p.x, s.level, p.z], p.yaw, p.scale)) own.solids.push(this.addSolid(part));
+      }
       for (const p of (STRUCTURES[s.kind] as StructureSpec).plants ?? []) {
         const [dx, , dz] = rotate(axisAngle([0, 1, 0], s.yaw), [p.x, 0, p.z]);
         const { solid, size = 1 }: PlantSpec = PLANTS[p.kind];

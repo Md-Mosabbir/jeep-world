@@ -2,8 +2,8 @@
  * The world's job table with no Three.js import, so the benchmark (Node) and
  * the simulated mode (no GPU) schedule exactly the same jobs as the scene.
  *
- * Eight jobs do CPU work that ends in a buffer upload (terrain chunks, props,
- * grass tiles, dust, weather, landmarks, skid marks, snow), one feeds the
+ * Nine jobs do CPU work that ends in a buffer upload (terrain chunks, props,
+ * grass tiles, dust, weather, landmarks, skid marks, leaves, snow), one feeds the
  * sound (engine pitch, wind, rain, thunder; it waits while sound is off), five are GPU
  * passes (wheel tracks, sky panorama, minimap, bloom, photo),
  * and "draw" renders the frame and is mandatory.
@@ -20,6 +20,7 @@ export const JOB_NAMES = [
   "weather",
   "landmarks",
   "decals",
+  "leaves",
   "seasons",
   "photo",
   "audio",
@@ -39,6 +40,7 @@ export const JOB_COLORS: Readonly<Record<JobName | "draw", string>> = {
   weather: "#5b7fa6",
   landmarks: "#d0614a",
   decals: "#6b5a4a",
+  leaves: "#c9772e",
   seasons: "#e08b3c",
   photo: "#4fb3a9",
   audio: "#8fb8d8",
@@ -58,6 +60,7 @@ export const JOB_COST_HINTS: Readonly<Record<JobName | "draw", number>> = {
   weather: 0.8,
   landmarks: 0.4,
   decals: 0.3,
+  leaves: 0.2,
   seasons: 1.2,
   photo: 10,
   audio: 0.2,
@@ -80,6 +83,7 @@ export const JOB_PRIORITIES: Readonly<Record<JobName, number>> = {
   weather: 5,
   landmarks: 4,
   decals: 2,
+  leaves: 3,
   seasons: 1,
   photo: 0,
   audio: 2,
@@ -97,6 +101,7 @@ export const BURSTY: ReadonlySet<JobName> = new Set([
   "weather",
   "landmarks",
   "decals",
+  "leaves",
   "seasons",
   "photo",
   "audio",
@@ -115,6 +120,7 @@ export const JOB_LABELS: Readonly<Record<JobName | "draw", string>> = {
   weather: "Rain and snow",
   landmarks: "Landmarks",
   decals: "Skid marks and mud",
+  leaves: "Fallen leaves",
   seasons: "Seasons and snow",
   photo: "Photo",
   audio: "Sound",
@@ -134,6 +140,7 @@ export const JOB_KIND: Readonly<Record<JobName | "draw", "CPU" | "GPU">> = {
   weather: "CPU",
   landmarks: "CPU",
   decals: "CPU",
+  leaves: "CPU",
   seasons: "CPU",
   photo: "GPU",
   audio: "CPU",
@@ -159,6 +166,7 @@ export const JOB_EFFECTS: Readonly<Record<JobName, string>> = {
     "no new turbines, lighthouses, ramps or speed cameras appear, the lighthouse beam stops turning and the speed camera misses the jeep",
   decals:
     "the jeep stops leaving skid marks and mud, and its dirt stops changing",
+  leaves: "fallen leaves hang in the air and none lie on new ground",
   seasons:
     "snow stops spreading across the ground (or stops melting) and the leaves keep their colour",
   photo: "a photo you asked for waits until the frame has room for it",

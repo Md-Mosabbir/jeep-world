@@ -48,6 +48,8 @@ const TURN_SLIDE = 5;
 const HUG = 55;
 const HUG_DAMP = 6;
 const JUMP_SPEED = 6;
+/** The fastest blasts can throw it upwards (m/s). */
+const MAX_BLAST_UP = 19;
 /** Lying on its side or roof this long, it flips itself back (s). */
 const FLIP_DELAY = 1.3;
 const FLIP_KICK = 5.5;
@@ -204,6 +206,31 @@ export class Vehicle {
   /** How fast it spins, about any axis (rad/s). */
   get spin(): number {
     return length(v3(this.body.angvel()));
+  }
+
+  /** Its speed over the world (m/s). */
+  get motion(): V3 {
+    return this.velocity;
+  }
+
+  /**
+   * A blast at `from` throws it: away from there, and up by the share `lift`.
+   * Returns the speed it was given; 0 when it is out of reach.
+   */
+  blast(from: V3, reach: number, push: number, lift: number): number {
+    const at = v3(this.body.translation());
+    const out: V3 = [at[0] - from[0], 0, at[2] - from[2]];
+    const far = length(out);
+    const share = clamp((reach - far) / (reach - 1), 0, 1) * clamp(1.5 - Math.abs(at[1] - from[1]) / reach, 0, 1);
+    if (share === 0) return 0;
+    const flat = far > 0.05 ? normalize(out) : ([0, 0, 0] as V3);
+    const v = add(add(v3(this.body.linvel()), UP, push * share * lift), flat, push * share * Math.sqrt(1 - lift * lift));
+    // Several at once add up, but never into orbit.
+    v[1] = Math.min(v[1], MAX_BLAST_UP);
+    this.body.setLinvel(xyz(v), true);
+    // It tips away from the fire.
+    this.body.setAngvel(xyz(add(v3(this.body.angvel()), cross(UP, flat), 1.6 * share)), true);
+    return push * share;
   }
 
   /** World x, z of a point in the jeep's frame, on the ground plane. */
