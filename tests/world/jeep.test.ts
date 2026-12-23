@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Group, InstancedMesh, Matrix4, Mesh, Vector3 } from 'three/webgpu';
 import { JeepModel } from '../../src/game/scene/jeep';
 import { WHEEL, jeepBody } from '../../src/game/scene/jeepbody';
-import { WHEEL_REST_Y } from '../../src/game/scene/vehicle';
+import { WHEEL_REST_Y } from '../../src/game/vehicle';
 
 const bin = readFileSync(new URL('../../src/game/scene/assets/jeep.bin', import.meta.url));
 const data = () => bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLength);

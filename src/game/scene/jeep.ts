@@ -32,7 +32,7 @@ import {
   vec4,
 } from "three/tsl";
 import type { Node } from "three/webgpu";
-import type { Vehicle } from "./vehicle";
+import type { Vehicle } from "../vehicle";
 import { LIGHT, defaultMaterial, type ShadingContext } from "./foliage";
 import {
   BODY_WIDEN,
@@ -44,7 +44,7 @@ import {
   suspensionArm,
   wheelGuard,
 } from "./jeepbody";
-import { SUSPENSION_REST, WHEELS, WHEEL_REST_Y } from "./vehicle";
+import { SUSPENSION_REST, WHEELS, WHEEL_REST_Y } from "../vehicle";
 
 /** Where each spring's top bolts to the body (model frame, above the hub). */
 const COIL_TOP_Y = -0.22;

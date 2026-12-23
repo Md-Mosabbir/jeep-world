@@ -4,15 +4,30 @@
  *
  * ?renderer=webgl|webgpu picks the backend, ?quality=low|medium|high the detail.
  */
-import { attachControls } from './controls';
 import { mountFullscreen } from './fullscreen';
+import { loadBindings, type Bindings } from './input/bindings';
+import { attachControls } from './input/controls';
+import { isTouchScreen } from './input/touchpad';
 import { startScene } from './live';
 import type { AirView } from './scene/airscore';
 import { isQualityName } from './scene/quality';
 import { startSound } from './sound';
-import { isTouchScreen } from './touchpad';
+
+/** The numbers over the picture, read as often as wanted. */
+export interface Readout {
+  /** 0..1 */
+  boost: number;
+  boosting: boolean;
+  /** The boost refills faster than on the ground right now. */
+  fastRefill: boolean;
+  kmh: number;
+}
 
 export interface Game {
+  readout: () => Readout;
+  /** True: the player drives. False: the menu is open and the autopilot drives. */
+  setPlaying(on: boolean): void;
+  setBindings(b: Bindings): void;
   /** The air-time score right now. */
   air: () => AirView;
   stop(): void;
@@ -69,8 +84,13 @@ export async function startGame(stage: HTMLElement, onFault: (why: string) => vo
     if (run.backend === 'WebGPU') reloadOnWebGL();
     else onFault(run.fault);
   }, 500);
+  const controls = attachControls(
+    stage,
+    { input: i => demo.setInput(i), reset: () => demo.backToRoad() },
+    loadBindings(),
+  );
   const stops = [
-    attachControls(canvas, { input: i => demo.setInput(i), autopilot: on => demo.setAutopilot(on) }, stage),
+    () => controls.stop(),
     mountFullscreen(stage),
     startSound(demo),
     () => resize.disconnect(),
@@ -81,5 +101,21 @@ export async function startGame(stage: HTMLElement, onFault: (why: string) => vo
   // For browser tests and the console.
   (window as unknown as { jeepWorld?: typeof run }).jeepWorld = run;
 
-  return { air: () => demo.air, stop: () => stops.forEach(stop => stop()) };
+  const { vehicle } = demo;
+  return {
+    air: () => demo.air,
+    readout: () => ({
+      boost: vehicle.boost.level,
+      boosting: vehicle.boosting,
+      fastRefill: vehicle.airborne && vehicle.boost.level < 1,
+      kmh: Math.round(Math.abs(vehicle.speed) * 3.6),
+    }),
+    setPlaying(on) {
+      demo.setAutopilot(!on);
+      controls.setEnabled(on);
+      if (on) canvas.focus({ preventScroll: true });
+    },
+    setBindings: b => controls.setBindings(b),
+    stop: () => stops.forEach(stop => stop()),
+  };
 }

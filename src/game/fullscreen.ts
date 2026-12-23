@@ -10,7 +10,7 @@
  * button fills the browser window with the game instead and, while the phone
  * is held upright, asks to turn it sideways.
  */
-import { isTouchScreen } from './touchpad';
+import { isTouchScreen } from './input/touchpad';
 type Doc = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> };
 type Orient = ScreenOrientation & { lock?: (o: string) => Promise<void> };
 type El = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };

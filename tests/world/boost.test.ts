@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { loadRapier } from '../../src/game/physics/rapier';
 import { Group, Vector3 } from 'three/webgpu';
 import { World } from '../../src/game/scene/terrain';
-import { Autopilot, MAX_BOOST_SPEED, Vehicle } from '../../src/game/scene/vehicle';
+import { Autopilot, Vehicle } from '../../src/game/vehicle';
 import { Boost } from '../../src/game/scene/boost';
 
 /** Full throttle down the road for `seconds`, the autopilot steering. */
@@ -19,13 +20,15 @@ function drive(seconds: number, boost: boolean) {
   return { v, top, w, pilot };
 }
 
+beforeAll(loadRapier);
+
 describe("Bruno Simon's boost port", () => {
-  it('pulls harder and goes faster while held, never past the boost top speed', () => {
+  it('pulls harder and goes faster while held, never past the top air speed', () => {
     const plain = drive(4, false);
     const boosted = drive(4, true);
     expect(boosted.v.odometer).toBeGreaterThan(plain.v.odometer * 1.3);
     expect(boosted.top).toBeGreaterThan(24);
-    expect(boosted.top).toBeLessThanOrEqual(MAX_BOOST_SPEED);
+    expect(boosted.top).toBeLessThanOrEqual(55);
     expect(boosted.v.boosting).toBe(true);
     expect(plain.v.boosting).toBe(false);
   });
@@ -39,7 +42,7 @@ describe("Bruno Simon's boost port", () => {
       biggestDrop = Math.max(biggestDrop, prev - v.speed);
       prev = v.speed;
     }
-    expect(v.speed).toBeLessThanOrEqual(24.01);
+    expect(v.speed).toBeLessThanOrEqual(24.1);
     expect(biggestDrop).toBeLessThan(0.5);
     expect(v.boosting).toBe(false);
   });

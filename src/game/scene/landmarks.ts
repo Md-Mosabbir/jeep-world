@@ -24,8 +24,9 @@ import { float, positionLocal, uniform, vec3 } from "three/tsl";
 import type { Chunk } from "./chunks";
 import { CHUNK_SIZE } from "./chunks";
 import { LANTERN_Y, SPEEDCAM_LENS, planLandmarks, type Kit } from "./kit";
-import { SPEED_LIMIT_KMH, kmh, rampIndex } from "./road";
+import { SPEED_LIMIT_KMH, kmh, rampIndex, rampSolid } from "./road";
 import type { World } from "./terrain";
+import type { Solid } from "../physics/physics-world";
 
 /** How many lighthouses can have beams at once (the nearest ones). */
 const BEAMS = 3;
@@ -44,6 +45,7 @@ interface Owned {
   slots: [{ release(slot: number): void }, number][];
   lighthouses: Vector3[];
   ramps: number[];
+  solids: (() => void)[];
   cameras: { z: number; lens: Vector3 }[];
 }
 
@@ -75,6 +77,7 @@ export class Landmarks {
     private readonly kit: Kit,
     group: Group,
     night: Node<"float">,
+    private readonly addSolid: (s: Solid) => () => void,
   ) {
     // A beam: an open cone from the lantern outwards along +x, fading with distance.
     const g = new ConeGeometry(5, BEAM_LENGTH, 18, 1, true);
@@ -127,7 +130,7 @@ export class Landmarks {
   place(c: Chunk): void {
     if (c.landmarksPlaced) return;
     const w = this.world;
-    const own: Owned = { slots: [], lighthouses: [], ramps: [], cameras: [] };
+    const own: Owned = { slots: [], lighthouses: [], ramps: [], solids: [], cameras: [] };
     for (const p of planLandmarks(w, c.cx, c.cz, CHUNK_SIZE)) {
       const pool = this.kit.pools[p.kind];
       const s = pool.alloc();
@@ -143,6 +146,7 @@ export class Landmarks {
       if (p.kind === "ramp") {
         own.ramps.push(rampIndex(p.z));
         this.liveRamps.add(rampIndex(p.z));
+        own.solids.push(this.addSolid(rampSolid(p.x, y - p.sink, p.z, p.yaw)));
       }
       if (p.kind === "gantry") {
         // The lens, turned with the gantry (local +z along the road).
@@ -168,6 +172,7 @@ export class Landmarks {
     if (!own) return;
     for (const [pool, slot] of own.slots) pool.release(slot);
     for (const r of own.ramps) this.liveRamps.delete(r);
+    for (const remove of own.solids) remove();
     this.owned.delete(c.key);
   }
 

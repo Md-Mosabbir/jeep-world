@@ -7,6 +7,8 @@
  *
  * No Three.js here: plain numbers, tested in Node.
  */
+import type { Solid } from "../physics/physics-world";
+import { axisAngle } from "../physics/math";
 import { hash2, type World } from "./terrain";
 
 /** One slot for a ramp every RAMP_STEP metres of road; most slots hold one. */
@@ -83,6 +85,15 @@ export function rampLift(
   const across = (x - world.roadX(z)) / Math.sqrt(1 + slope * slope);
   if (Math.abs(across) > RAMP_HALF_WIDTH) return 0;
   return (u / RAMP_LENGTH) * RAMP_HEIGHT;
+}
+
+/** The ramp as something to drive on: a wedge with its feet well into the ground. */
+export function rampSolid(x: number, y: number, z: number, yaw: number): Solid {
+  const w = RAMP_HALF_WIDTH;
+  const points = new Float32Array(
+    [-w, w].flatMap((px) => [px, 0, 0, px, -1.5, 0, px, -1.5, RAMP_LENGTH, px, RAMP_HEIGHT, RAMP_LENGTH]),
+  );
+  return { kind: "hull", at: [x, y, z], points, turn: axisAngle([0, 1, 0], yaw) };
 }
 
 /** km/h from m/s. */

@@ -1,49 +1,70 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import type { Game } from '@/game/start-game';
-import { AirHud } from './air-hud';
-import { KeyHints } from './key-hints';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AirHud } from '@/components/hud/air-hud';
+import { BoostMeter } from '@/components/hud/boost-meter';
+import { ControlsPanel } from '@/components/menu/controls-panel';
+import { HomeMenu } from '@/components/menu/home-menu';
+import menu from '@/components/menu/menu.module.css';
+import { defaultBindings, loadBindings, saveBindings, type Bindings } from '@/game/input/bindings';
+import { useGame } from './use-game';
 
-/** Runs the game for as long as this component is on the page. */
+type Screen = 'home' | 'controls' | 'drive';
+
+/** The whole game: the world, and the menus and meters over it. The world drives itself behind the menus. */
 export function GameView() {
   const stage = useRef<HTMLElement>(null);
-  const [game, setGame] = useState<Game | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { game, error } = useGame(stage);
+  const [screen, setScreen] = useState<Screen>('home');
+  const [started, setStarted] = useState(false);
+  const [bindings, setBindings] = useState<Bindings>(defaultBindings);
+  const driving = screen === 'drive';
+
+  // After mounting, so the server and the first browser render agree.
+  useEffect(() => setBindings(loadBindings()), []);
+  useEffect(() => game?.setPlaying(driving), [game, driving]);
 
   useEffect(() => {
-    const el = stage.current;
-    if (!el) return;
-    let gone = false;
-    let running: Game | null = null;
-    // Loaded here so Three.js never runs on the server.
-    import('@/game/start-game')
-      .then(m => (gone ? null : m.startGame(el, setError)))
-      .then(g => {
-        if (!g) return;
-        if (gone) return g.stop();
-        running = g;
-        setGame(g);
-      })
-      .catch((e: unknown) => {
-        if (!gone) setError(e instanceof Error ? e.message : String(e));
-      });
-    return () => {
-      gone = true;
-      running?.stop();
-      setGame(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') setScreen(s => (s === 'drive' ? 'home' : s === 'home' && started ? 'drive' : 'home'));
     };
-  }, []);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [started]);
+
+  const changeKeys = useCallback(
+    (b: Bindings) => {
+      setBindings(b);
+      saveBindings(b);
+      game?.setBindings(b);
+    },
+    [game],
+  );
+  const play = () => {
+    setStarted(true);
+    setScreen('drive');
+  };
 
   return (
     <main className="stage" ref={stage}>
-      {error ? (
-        <p className="stage-note" role="alert">{`The game stopped: ${error}`}</p>
-      ) : (
-        !game && <p className="stage-note" role="status">Loading the world</p>
+      {error && <p className="stage-note" role="alert">{`The game stopped: ${error}`}</p>}
+      {game && driving && (
+        <>
+          <AirHud read={game.air} />
+          <BoostMeter read={game.readout} />
+          <button type="button" className="stage-menu" onClick={() => setScreen('home')}>Menu</button>
+        </>
       )}
-      {game && <KeyHints />}
-      {game && <AirHud read={game.air} />}
+      {!error && !driving && (
+        <div className={menu.overlay}>
+          {screen === 'home' && (
+            <HomeMenu ready={!!game} started={started} onPlay={play} onControls={() => setScreen('controls')} />
+          )}
+          {screen === 'controls' && (
+            <ControlsPanel bindings={bindings} onChange={changeKeys} onBack={() => setScreen('home')} />
+          )}
+        </div>
+      )}
     </main>
   );
 }

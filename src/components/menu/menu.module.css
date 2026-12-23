@@ -1,0 +1,37 @@
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  align-items: center;
+  justify-items: start;
+  padding: clamp(20px, 6vw, 88px);
+  overflow: auto;
+  color: #fff;
+  background: linear-gradient(90deg, rgba(20, 22, 20, 0.78), rgba(20, 22, 20, 0.35) 55%, transparent);
+}
+.overlay button,
+.overlay input {
+  font: 600 17px/1.2 var(--sans);
+  color: inherit;
+  padding: 13px 20px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(29, 29, 29, 0.78);
+}
+.overlay button { cursor: pointer; text-align: left; }
+.overlay button:hover:not(:disabled) { background: #000; }
+.overlay button:disabled { opacity: 0.65; cursor: default; }
+.overlay :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.overlay button.main { background: var(--brand); color: #1d1d1d; }
+.overlay button.main:hover:not(:disabled) { background: #f79a55; }
+.home { display: grid; gap: 12px; width: min(100%, 300px); }
+.home h1 { margin: 0 0 12px; font-size: clamp(44px, 8vw, 80px); line-height: 0.95; letter-spacing: -0.03em; }
+.panel { width: min(100%, 540px); padding: 24px; border-radius: 12px; background: rgba(29, 29, 29, 0.92); font-size: 15px; }
+.panel h2 { margin: 0 0 4px; font-size: 26px; }
+.panel p { margin: 0 0 14px; color: #c9c9c9; }
+.keys { list-style: none; margin: 0 0 14px; padding: 0; }
+.keys li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 4px 0; }
+.overlay button.key { min-width: 132px; padding: 8px 12px; font-size: 14px; text-align: center; background: #444; }
+.overlay button.key[aria-pressed='true'] { background: var(--brand); color: #1d1d1d; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; }

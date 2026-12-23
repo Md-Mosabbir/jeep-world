@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { loadRapier } from '../../src/game/physics/rapier';
 import { Group, MeshBasicMaterial } from 'three';
 import { World } from '../../src/game/scene/terrain';
-import { Autopilot, Vehicle } from '../../src/game/scene/vehicle';
+import { Autopilot, Vehicle } from '../../src/game/vehicle';
 import { CHUNK_SIZE, ChunkField } from '../../src/game/scene/chunks';
+
+beforeAll(loadRapier);
 
 describe('infinite world', () => {
   it('gives finite heights everywhere, far from the start too', () => {

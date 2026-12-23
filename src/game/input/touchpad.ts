@@ -1,26 +1,19 @@
 /**
- * Touch controls over the game view, shown only on touch screens (phones and
- * tablets). The look follows Bruno Simon's folio-2025 on a phone: a white ring
- * with a soft dark outline that appears under your thumb (his "nipple", which
- * he draws around the car in 3D; ours is a flat overlay so it works the same
- * in the worker), and round buttons on the other side.
- *
- * Left side: put a thumb anywhere and drag. Up drives forward, the side you
- * lean to steers, pulling down reverses, like his ring: the further you drag,
- * the harder it pulls. Right side: hold Boost, hold Brake, tap Autopilot.
+ * Touch controls: a stick that appears under the left thumb, after Bruno
+ * Simon's folio-2025, and hold buttons on the right. On the ground the stick
+ * drives; in the air it turns the jeep, and rolls it while Drift is held.
  */
 
 export interface PadState {
   throttle: number;
   steer: number;
-  brake: boolean;
+  /** The stick's own up and down, for the air (1 is nose down). */
+  pitch: number;
+  /** A thumb is on the stick. */
+  active: boolean;
   boost: boolean;
-  roll: boolean;
-}
-
-export interface PadSink {
-  change(s: PadState): void;
-  autopilot(): void;
+  drift: boolean;
+  jump: boolean;
 }
 
 /** How far the knob can go from the ring's centre, in CSS pixels. */
@@ -49,11 +42,10 @@ export function stickToDrive(dx: number, dy: number): { throttle: number; steer:
 }
 
 const BOLT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>';
-const STOP = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
-const ROLL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4h-4"/></svg>';
-const AUTO = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.2"/><path d="M12 3.5v6.3M5 15l5.2-2M19 15l-5.2-2"/></svg>';
+const DRIFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20c1-7 5-6 7-9s1-6 7-7"/><path d="M11 21c1-5 4-5 6-8s2-3 4-4"/></svg>';
+const JUMP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
 
-export function mountTouchPad(stage: HTMLElement, sink: PadSink): { show(): void; dispose(): void } {
+export function mountTouchPad(stage: HTMLElement, change: (s: PadState) => void): { show(on: boolean): void; dispose(): void } {
   const root = document.createElement('div');
   root.className = 'touchpad';
   root.hidden = true;
@@ -84,15 +76,14 @@ export function mountTouchPad(stage: HTMLElement, sink: PadSink): { show(): void
     buttons.append(b);
     return b;
   };
-  const auto = make('is-auto', 'Autopilot', AUTO);
-  const brake = make('is-brake', 'Brake', STOP);
+  const jump = make('is-jump', 'Jump', JUMP);
+  const drift = make('is-drift', 'Drift', DRIFT);
   const boost = make('is-boost', 'Boost', BOLT);
-  const roll = make('is-roll', 'Roll', ROLL);
   root.append(zone, buttons);
   stage.append(root);
 
-  const state: PadState = { throttle: 0, steer: 0, brake: false, boost: false, roll: false };
-  const emit = () => sink.change({ ...state });
+  const state: PadState = { throttle: 0, steer: 0, pitch: 0, active: false, boost: false, drift: false, jump: false };
+  const emit = () => change({ ...state });
 
   // ---- the stick
   let stickId: number | null = null;
@@ -135,12 +126,8 @@ export function mountTouchPad(stage: HTMLElement, sink: PadSink): { show(): void
     }
     knob.style.transform = `translate(${dx}px, ${dy}px)`;
     const drive = stickToDrive(dx, dy);
-    if (drive.throttle !== state.throttle || drive.steer !== state.steer) {
-      state.throttle = drive.throttle;
-      state.steer = drive.steer;
-      if (drive.throttle !== 0 || drive.steer !== 0) auto.setAttribute('aria-pressed', 'false');
-      emit();
-    }
+    Object.assign(state, drive, { active: true, pitch: Math.abs(dy / REACH) < DEAD ? 0 : -dy / REACH });
+    emit();
   };
   const end = (e: PointerEvent) => {
     if (e.pointerId !== stickId) return;
@@ -148,6 +135,8 @@ export function mountTouchPad(stage: HTMLElement, sink: PadSink): { show(): void
     rest();
     state.throttle = 0;
     state.steer = 0;
+    state.pitch = 0;
+    state.active = false;
     emit();
   };
   zone.addEventListener('pointermove', move);
@@ -155,13 +144,12 @@ export function mountTouchPad(stage: HTMLElement, sink: PadSink): { show(): void
   zone.addEventListener('pointercancel', end);
 
   // ---- hold buttons
-  const hold = (b: HTMLButtonElement, key: 'brake' | 'boost' | 'roll') => {
+  const hold = (b: HTMLButtonElement, key: 'drift' | 'boost' | 'jump') => {
     const on = (e: PointerEvent) => {
       e.preventDefault();
       b.setPointerCapture(e.pointerId);
       b.classList.add('is-down');
       state[key] = true;
-      if (key === 'brake') auto.setAttribute('aria-pressed', 'false');
       emit();
     };
     const off = () => {
@@ -182,22 +170,16 @@ export function mountTouchPad(stage: HTMLElement, sink: PadSink): { show(): void
       emit();
     });
   };
-  hold(brake, 'brake');
+  hold(drift, 'drift');
   hold(boost, 'boost');
-  hold(roll, 'roll');
-  auto.setAttribute('aria-pressed', 'true');
-  auto.addEventListener('click', () => {
-    auto.setAttribute('aria-pressed', 'true');
-    sink.autopilot();
-  });
+  hold(jump, 'jump');
   // No long-press menu or text selection on the controls.
   root.addEventListener('contextmenu', e => e.preventDefault());
 
   return {
-    show() {
-      if (!root.hidden) return;
-      root.hidden = false;
-      document.body.classList.add('has-touchpad');
+    show(on) {
+      root.hidden = !on;
+      document.body.classList.toggle('has-touchpad', on);
     },
     dispose() {
       root.remove();

@@ -90,7 +90,7 @@ import { Boards, type NearBoard } from "./boards";
 import { decodePng } from "./png";
 import { World } from "./terrain";
 import { waterMaterial } from "./water";
-import { Autopilot, Vehicle, WHEELS, type DriveInput } from "./vehicle";
+import { Autopilot, Vehicle, WHEELS, type DriveInput } from "../vehicle";
 import { WeatherClock, remapClamp, type WeatherName } from "./weather";
 import { Lightnings, RainLines } from "./weatherfx";
 
@@ -115,7 +115,7 @@ export {
 export { isWebGPUAvailable } from "@frameslice/adapter-three";
 import { gpuInfo, type GpuInfo } from "./gpuinfo";
 export type { GpuInfo } from "./gpuinfo";
-export type { DriveInput } from "./vehicle";
+export type { DriveInput } from "../vehicle";
 export { TIMES, DAY_LENGTH, type TimeName } from "./daycycle";
 
 export { HEAVY_JOBS, type HeavyJob } from "./plan";
@@ -125,6 +125,7 @@ export { SEASON_NAMES, type SeasonName } from "./seasons";
 import { type HeavyJob } from "./plan";
 import type { SoundState } from "../audio/jeep-sound";
 import { AirScore, type AirView } from "./airscore";
+import { loadRapier } from "../physics/rapier";
 
 /** Staleness (frames since a job last ran) at which the minimap starts to grey out, and is fully grey. */
 export const STALE_FROM_FRAMES = 2;
@@ -239,15 +240,15 @@ export interface Demo {
   readonly gpuLoad: number;
   /** Runs every job once, with no scheduler and no timing: the baseline to compare against. */
   renderAll(): void;
-  /** Keys or touch: throttle and steer in -1..1. Any input turns the autopilot off. */
+  /** Keys or touch: throttle and steer in -1..1. Used while the autopilot is off. */
   setInput(input: DriveInput): void;
   /** The wide grass field (true, the default) or the near one bench runs measured with (false). */
   setGrassWide(on: boolean): void;
-  /** Barrel rolls and the air-time score (on by default; off while a bench runs). */
-  setStunts(on: boolean): void;
   /** The air-time score: this jump, the last one and the best. */
   readonly air: AirView;
   setAutopilot(on: boolean): void;
+  /** Puts the jeep back on the road, level with where it is. */
+  backToRoad(): void;
   readonly autopilot: boolean;
   /** Camera angle around the jeep in degrees, or null for the chase camera. */
   setView(deg: number | null): void;
@@ -272,9 +273,10 @@ export interface Demo {
    * gets, while active() says sound is on (off during bench runs).
    */
   setSound(play: ((s: SoundState, dt: number) => void) | null, active?: () => boolean): void;
-  /** For tests and screenshots: the car's physics, and where the next live ramp is. */
+  /** The jeep itself: where it is, its boost meter, its physics. */
+  readonly vehicle: Vehicle;
+  /** For tests and screenshots. */
   readonly debug: {
-    vehicle: Vehicle;
     /** Steps the car by n 1/60 s frames (the autopilot drives, boost as given) and snaps the camera to it. */
     advance(n: number, boost?: boolean): void;
     nextRamp(z: number): number | null;
@@ -392,12 +394,13 @@ export async function createDemo(
   renderer.shadowMap.enabled = quality.shadowMap > 0;
   renderer.shadowMap.type = PCFShadowMap;
 
+  await loadRapier();
   const world = new World(opts.seed ?? 1337);
   const vehicle = new Vehicle(world);
   vehicle.placeOnRoad(opts.startZ ?? 0);
   const pilot = new Autopilot(world);
   let autopilot = opts.autopilot ?? true;
-  let manual: DriveInput = { throttle: 0, steer: 0, brake: false };
+  let manual: DriveInput = { throttle: 0, steer: 0 };
   // Ours: points for air time, kept only while you drive (not the autopilot or a bench).
   const BEST_KEY = "frameslice-air-best";
   const readBest = (): number => {
@@ -408,7 +411,6 @@ export async function createDemo(
     }
   };
   const airScore = new AirScore(readBest());
-  let stunts = true;
 
   // --- Scene ---------------------------------------------------------------
   const scene = new Scene();
@@ -510,12 +512,15 @@ export async function createDemo(
     shading,
     night: cycle.night,
   });
-  const landmarks = new Landmarks(world, props.kit, propsGroup, cycle.night);
+  const landmarks = new Landmarks(world, props.kit, propsGroup, cycle.night, (s) =>
+    vehicle.physics.addSolid(s),
+  );
   field.onDrop = (c) => {
     props.release(c);
     landmarks.release(c);
   };
-  vehicle.lift = (x, z) =>
+  /** How high the built ramps stand over the ground. */
+  const lift = (x: number, z: number) =>
     rampLift(world, x, z, (i) => landmarks.liveRamps.has(i));
   const decals = new Decals(propsGroup);
   const snowCover = new SnowCover(world);
@@ -670,7 +675,7 @@ export async function createDemo(
     vehicle.update(
       dt,
       autopilot
-        ? { ...pilot.input(vehicle, !!manual.boost), roll: manual.roll }
+        ? pilot.input(vehicle)
         : manual,
     );
     const bestBefore = airScore.view.best;
@@ -685,7 +690,7 @@ export async function createDemo(
         upright: vehicle.upright,
         height: vehicle.y - world.height(vehicle.x, vehicle.z),
       },
-      stunts && !autopilot,
+      !autopilot,
     );
     if (airScore.view.best > bestBefore) {
       try {
@@ -996,7 +1001,7 @@ export async function createDemo(
         decals.wheel(
           i,
           x,
-          world.height(x, z) + vehicle.lift(x, z),
+          world.height(x, z) + lift(x, z),
           z,
           vehicle.airborne ? null : kind,
           t,
@@ -1293,18 +1298,15 @@ export async function createDemo(
     renderAll: () => adapter.renderUnscheduled(all),
     setInput(input) {
       manual = input;
-      if (input.throttle !== 0 || input.steer !== 0 || input.brake)
-        autopilot = false;
     },
     setAutopilot(on) {
       autopilot = on;
     },
+    backToRoad() {
+      vehicle.placeOnRoad(vehicle.z);
+    },
     setGrassWide(on) {
       grass.setWide(on);
-    },
-    setStunts(on) {
-      stunts = on;
-      vehicle.stunts = on;
     },
     get air() {
       return airScore.view;
@@ -1316,8 +1318,8 @@ export async function createDemo(
       sound = play;
       soundActive = active ?? (() => play !== null);
     },
+    vehicle,
     debug: {
-      vehicle,
       advance(n, boost = false) {
         for (let i = 0; i < n; i++) vehicle.update(1 / 60, pilot.input(vehicle, boost));
         placeCamera(0);
@@ -1420,6 +1422,7 @@ export async function createDemo(
       water.dispose();
       jeep.dispose();
       boost.dispose();
+      vehicle.dispose();
       sky.dispose();
       bloom.dispose();
       composite.dispose();

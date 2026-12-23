@@ -1,0 +1,31 @@
+.meter {
+  --colour: var(--brand);
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  z-index: 1;
+  width: 124px;
+  aspect-ratio: 1;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  color: #fff;
+  border-radius: 50%;
+  background: rgba(29, 29, 29, 0.62);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.meter::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: conic-gradient(from 225deg, var(--colour) var(--sweep, 270deg), rgba(255, 255, 255, 0.18) 0 270deg, transparent 0);
+  mask: radial-gradient(closest-side, transparent 80%, #000 82%);
+}
+.meter[data-state='boosting'] { --colour: #ffc14d; }
+.meter[data-state='fast'] { --colour: #5bd1c4; }
+.meter strong { font-size: 34px; line-height: 1; }
+.meter span { font-size: 13px; }
+:global(body.has-touchpad) .meter { right: 50%; bottom: 12px; width: 92px; transform: translateX(50%); }
+:global(body.has-touchpad) .meter strong { font-size: 24px; }
