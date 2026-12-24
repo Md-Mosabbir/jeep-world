@@ -189,6 +189,12 @@ of how Rocket League works, with numbers changed to suit the jeep.
 The swirl of dust on the ground (`src/game/effects/tornado-smoke.ts`) follows the
 floor of three.js's `examples/webgpu_tsl_vfx_tornado.html` (MIT, three.js authors).
 
+## threejs-volumetric-beam
+
+The shafts of light (`src/game/scene/shafts.ts`) turn round their own length to
+face the camera after Trent Sterling's threejs-volumetric-beam (MIT,
+https://github.com/TrentSterling/threejs-volumetric-beam). The code is our own.
+
 ## Too Close
 
 Source: https://github.com/spawnite/arcade/tree/main/too-close (code under MIT

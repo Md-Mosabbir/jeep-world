@@ -88,7 +88,8 @@ export function createSky(cycle: DayCycle, haze: Node<'vec3'>, perlin: Texture) 
     const tint = mix(vec3(1, 1, 1), cycle.light.div(1.2).clamp(0, 1.2), 0.55);
     const shade = mix(vec3(1.0, 0.98, 0.95), vec3(0.82, 0.84, 0.9), smoothstep(0.62, 0.68, n)).mul(tint).mul(rim.mul(0.28).add(1));
     col = mix(col, shade.add(c3(PALETTE.sun).mul(pow(s, 4).mul(0.25)).mul(cycle.sunDisc)), cover.mul(mix(0.85, 0.45, cycle.night)));
-    paint.colorNode = vec4(col, 1);
+    // Alpha: how much cloud is in the way of the sun, for the rays (rays.ts).
+    paint.outputNode = vec4(col, cover) as unknown as Node<'vec4'>;
   }
   const quad = new QuadMesh(paint);
 
@@ -113,8 +114,9 @@ export function createSky(cycle: DayCycle, haze: Node<'vec3'>, perlin: Texture) 
     const gaps = mix(seen, c3(0x54419a), cycle.stormy.mul(0.85).mul(smoothstep(0.02, 0.16, d.y)));
     return mix(gaps, heavy, cut(0.367, b).mul(smoothstep(0.02, 0.12, d.y)).mul(cycle.stormy));
   })();
-  // Alpha 0: open sky, for the rays of light (rays.ts).
-  domeMat.outputNode = vec4(mix(haze, storm, clear.max(cycle.stormy.mul(smoothstep(0.03, 0.16, positionWorldDirection.y)))), 0) as unknown as Node<'vec4'>;
+  // Alpha 0: open sky, more where there is cloud, 1: solid. The rays of light are cut out by it (rays.ts).
+  const cloud = texture(target.texture, equirectUV(positionWorldDirection)).a;
+  domeMat.outputNode = vec4(mix(haze, storm, clear.max(cycle.stormy.mul(smoothstep(0.03, 0.16, positionWorldDirection.y)))), cloud.mul(0.85).mul(clear).max(cycle.stormy.mul(0.9))) as unknown as Node<'vec4'>;
   const dome = new Mesh(new SphereGeometry(900, 32, 16), domeMat);
   dome.frustumCulled = false;
   dome.renderOrder = -1;

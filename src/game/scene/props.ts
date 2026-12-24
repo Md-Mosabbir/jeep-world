@@ -8,6 +8,7 @@
  * when the "props" job scatters its props and gives them back when the chunk
  * is dropped, so streaming never creates or frees GPU buffers.
  */
+import type { ShaftTree } from "./shafts";
 import type { Group, Node } from "three/webgpu";
 import { CHUNK_SIZE, type Chunk } from "./chunks";
 import {
@@ -70,6 +71,8 @@ export class Props {
   private readonly solids = new Map<string, (() => void)[]>();
   /** Instances placed but not shown because a pool was full. */
   overflow = 0;
+  /** Every tree that stands now, for the shafts of light. */
+  readonly trees = new Set<ShaftTree>();
 
   constructor(
     private readonly world: World,
@@ -153,6 +156,9 @@ export class Props {
     const s = this.slot(owned, f.trunks[kind]);
     f.trunks[kind].set(s, x, y, z, scale, yaw, y);
     this.block(solids, TREE_SOLIDS[kind], x, y, z, yaw, scale);
+    const stands = { x, y, z, scale };
+    this.trees.add(stands);
+    solids.push(() => this.trees.delete(stands));
     const c = Math.cos(yaw);
     const sn = Math.sin(yaw);
     let i = 0;

@@ -32,7 +32,7 @@ export interface CompositeInputs {
   bloom: Texture;
   minimap: Texture;
   /** Rays of light (rays.ts), not on low. */
-  rays?: { texture: Texture; strength: Node<"float"> };
+  rays?: { texture: Texture; strength: Node<"float">; tint: Node<"vec3">; storm: Node<"float"> };
 }
 
 export function createComposite(inputs: CompositeInputs) {
@@ -51,7 +51,11 @@ export function createComposite(inputs: CompositeInputs) {
   c = c.add(texture(inputs.bloom, u).rgb.mul(glow));
   if (inputs.rays) {
     // Laid over like light, so bright parts are not burnt out.
-    const light = texture(inputs.rays.texture, u).rgb.mul(inputs.rays.strength);
+    const r = texture(inputs.rays.texture, u).rgb;
+    // How much of the sun gets through to here; a warm wash is left where none does.
+    const through = r.r.add(1e-4).div(r.g.add(1e-4)).clamp(0, 1);
+    const sun = inputs.rays.tint.mul(r.g).mul(0.5).mul(mix(0.3, 1, smoothstep(0.35, 0.9, through)));
+    const light = mix(sun, r, inputs.rays.storm).mul(inputs.rays.strength);
     c = c.add(light.mul(luminance(c).mul(0.6).oneMinus().max(0.25)));
   }
   // Warm grade: a touch of gold in the mid-tones.

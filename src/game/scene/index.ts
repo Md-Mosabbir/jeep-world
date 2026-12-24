@@ -53,6 +53,7 @@ import {
 import { ChunkField, CHUNK_SIZE, NEAR_SEGMENTS, type Chunk } from "./chunks";
 import { createBloom } from "./bloom";
 import { createRays } from "./rays";
+import { Shafts } from "./shafts";
 import { createComposite } from "./composite";
 import { createLoad } from "./load";
 import { DayCycle, type TimeName } from "./daycycle";
@@ -291,6 +292,7 @@ export interface Demo {
   readonly tornado: Tornado;
   /** Rays of light, or null on low. */
   rays: ReturnType<typeof createRays> | null;
+  readonly shafts: Shafts;
   /** Which way the sun stands. */
   sunDir(): { x: number; y: number; z: number };
   /** The race's next checkpoints. */
@@ -734,6 +736,7 @@ export async function createDemo(
       leaves.blow(vehicle.x, vehicle.z, 26);
     },
   );
+  const shafts = new Shafts(world, props.trees, effects, props.foliage.perlin, { low: 12, medium: 28, high: 48 }[quality.name]);
   const friendBodies = new FriendBodies(vehicle.physics, vehicle, MASS);
   friendBodies.onBump = ({ x, y, z, speed }) => {
     const hard = Math.min(1, speed / 25);
@@ -1032,6 +1035,7 @@ export async function createDemo(
     );
     {
       const m = tornado.moment;
+      shafts.step(t, cycle, vehicle.x, vehicle.z, m && { x: m.x, z: m.z, amount: tornado.storm });
       const light = cycle.light.value;
       rays?.aim(
         camera,
@@ -1505,7 +1509,7 @@ export async function createDemo(
   );
   grass.layout();
   // Compile the rain, the lightning and the fire now, so the first storm or blast does not stall a frame.
-  const weatherMeshes = [rain.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), ...Object.values(toys.meshes), windLines.mesh, ...tornado.meshes];
+  const weatherMeshes = [rain.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), ...Object.values(toys.meshes), windLines.mesh, ...tornado.meshes, ...shafts.meshes];
   const shown = weatherMeshes.map((m) => m.visible);
   for (const m of weatherMeshes) m.visible = true;
   // A layer that fails here is compiled by its first drawing instead.
@@ -1577,6 +1581,7 @@ export async function createDemo(
     toys,
     tornado,
     rays,
+    shafts,
     sunDir: () => cycle.lightDir.value,
     gates,
     teleport(x, z, heading) {
@@ -1726,6 +1731,7 @@ export async function createDemo(
       bombs.dispose();
       toys.dispose();
       tornado.dispose();
+      shafts.dispose();
       friendBodies.dispose();
       balloon.dispose();
       explosions.dispose();
