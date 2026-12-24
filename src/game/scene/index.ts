@@ -89,7 +89,7 @@ import { readModels } from "./models";
 import { createSky } from "./sky";
 import { Track, Tracks } from "./tracks";
 import { Boost } from "./boost";
-import { Boards, type NearBoard } from "./boards";
+import { BOARDS, Boards, type NearBoard } from "./boards";
 import { decodePng } from "./png";
 import { World } from "./terrain";
 import { waterMaterial } from "./water";
@@ -134,6 +134,10 @@ import { Leaves } from "../effects/leaves";
 import { WindLines } from "../effects/wind-lines";
 import { mixAir, mixColour } from "../world/biomes";
 import { BOMBS } from "../world/bombs";
+import { Toys } from "../effects/toys";
+import { FriendBodies } from "../physics/friends";
+import { MASS } from "../vehicle/vehicle";
+import { Balloon } from "./balloon";
 import { LocalWeather } from "../world/climate";
 import { sheen, type WetLook } from "./wet";
 import type { SoundState } from "../audio/jeep-sound";
@@ -271,6 +275,8 @@ export interface Demo {
   setPaint(hex: string): void;
   /** Friends' jeeps. */
   readonly others: OtherJeeps;
+  /** Footballs and bowling. */
+  readonly toys: Toys;
   /** The race's next checkpoints. */
   readonly gates: Gates;
   /** Puts the jeep down anywhere, with the land there built at once. */
@@ -676,6 +682,24 @@ export async function createDemo(
     camRollSpeed += remapClamp(far, 2, 15, 1, 0) * 1.4 * (Math.random() < 0.5 ? -1 : 1);
   });
 
+  let knocks = 0;
+  let knockLevel = 0;
+  let knockHollow = false;
+  const knock = (level: number, hollow: boolean) => {
+    knocks++;
+    knockLevel = level;
+    knockHollow = hollow;
+  };
+  const toys = new Toys(world, vehicle.physics, vehicle, effects, shading, quality.shadowMap > 0, explosions, knock);
+  const friendBodies = new FriendBodies(vehicle.physics, vehicle, MASS);
+  friendBodies.onBump = ({ x, y, z, speed }) => {
+    const hard = Math.min(1, speed / 25);
+    explosions.sparks(x, y + 0.2, z, Math.round(6 + 20 * hard), { colours: [0xffd27a, 0xfff2cf, 0xff9a4d], speed: 5 + 8 * hard, up: 0.4, life: 0.6, size: 0.12, gravity: 12, drag: 1, glow: 3 });
+    camRollSpeed += hard * 0.5 * (Math.random() < 0.5 ? -1 : 1);
+    knock(0.4 + 0.6 * hard, false);
+  };
+  const balloon = new Balloon(world, effects, shading, quality.shadowMap > 0, boards.poster("instagram"));
+
   // --- Cameras -------------------------------------------------------------
   const camera = new PerspectiveCamera(FOV, 1, 0.3, 4000);
   camera.layers.enable(1);
@@ -780,6 +804,7 @@ export async function createDemo(
     frameDt = real;
     // Slow motion slows everything but the camera.
     const dt = slowMotion.step(real);
+    friendBodies.follow(others.followed, dt);
     vehicle.airControl = !autopilot;
     vehicle.update(
       dt,
@@ -830,6 +855,8 @@ export async function createDemo(
       { x: vehicle.x, y: vehicle.y, z: vehicle.z, heading: vehicle.heading, velocity: vehicle.motion },
       others.touching(),
     );
+    toys.update(dt);
+    balloon.update(dt, vehicle.x, vehicle.z);
     explosions.step(dt);
     // The year moves every frame (cheap); the snow and leaves follow in the seasons job.
     {
@@ -874,7 +901,7 @@ export async function createDemo(
       lc.b * sun.intensity + hc.b * hemi.intensity,
     );
     jeep.sync(vehicle);
-    others.update(camera.position, jeep.lightTint);
+    others.update(camera.position, jeep.lightTint, (code) => friendBodies.offset(code));
     gates.update(t);
     // Wheel samples every frame (his VisualVehicle update); the picture is redrawn by the job.
     for (let i = 0; i < WHEELS.length; i++) {
@@ -1193,6 +1220,9 @@ export async function createDemo(
         strikes: lightnings.strikes,
         blasts,
         blastLevel,
+        knocks,
+        knockLevel,
+        knockHollow,
         pace: slowMotion.pace,
         weather: weatherLabel(local.state),
         snow: seasons.state.snow,
@@ -1381,7 +1411,7 @@ export async function createDemo(
   );
   grass.layout();
   // Compile the rain, the lightning and the fire now, so the first storm or blast does not stall a frame.
-  const weatherMeshes = [rain.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), windLines.mesh];
+  const weatherMeshes = [rain.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), ...Object.values(toys.meshes), windLines.mesh];
   const shown = weatherMeshes.map((m) => m.visible);
   for (const m of weatherMeshes) m.visible = true;
   // A layer that fails here is compiled by its first drawing instead.
@@ -1450,6 +1480,7 @@ export async function createDemo(
     world,
     setPaint: (hex) => jeep.setPaint(hex),
     others,
+    toys,
     gates,
     teleport(x, z, heading) {
       const far = Math.hypot(x - vehicle.x, z - vehicle.z) > 60;
@@ -1547,7 +1578,7 @@ export async function createDemo(
         rainLookups: rain.lookups,
         lakesInView: field.lakesInView,
         farTiles: farLand.shown,
-        nearBoard: boards.nearest(),
+        nearBoard: boards.nearest() ?? (balloon.distance < 60 ? { ...BOARDS.find((b) => b.id === "instagram")!, distance: balloon.distance } : null),
         season: seasons.state.name,
         seasonMode: seasons.mode,
         snow: seasons.state.snow,
@@ -1581,6 +1612,9 @@ export async function createDemo(
       rain.dispose();
       lightnings.dispose();
       bombs.dispose();
+      toys.dispose();
+      friendBodies.dispose();
+      balloon.dispose();
       explosions.dispose();
       leaves.dispose();
       windLines.dispose();

@@ -107,7 +107,7 @@ export const PLANTS = {
   monolith: { shape: GROWTHS.monolith, solid: GROWTHS.monolith, glow: 1, shadows: true, perChunk: 1.5 },
   voidLilies: { model: 'spire', size: 1.6, tint: [0xd68bff, 0.85], glow: 0.9, sway: 1, perChunk: 20 },
   violetWisps: { model: 'wisp', size: 1.7, tint: [0x9a6cc0, 0.75], sway: 1, perChunk: 20 },
-  voidShards: { model: 'crystalShards', size: 1.4, tint: [0xe58bff, 0.8], glow: 1, perChunk: 10 },
+  voidShards: { model: 'crystalShards', size: 1.4, tint: [0xe58bff, 0.8], glow: 1, perChunk: 10, solidFrom: 1.4, solid: trunk(0.23, 0.9, 0.23) },
   // --- Ember Thicket
   emberFungus: { shape: GROWTHS.emberFungus, solid: GROWTHS.emberFungus, glow: 1, shadows: true, perChunk: 8 },
   crimsonFerns: { model: 'fern', size: 2.5, tint: [0xd0203c, 0.85], sway: 0.6, perChunk: 20 },

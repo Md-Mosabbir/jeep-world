@@ -11,6 +11,8 @@ const world = new World(1337);
 const along = (chunks: number) =>
   Array.from({ length: chunks }, (_, cz) => planFlora(world, Math.floor(world.roadX(cz * CHUNK_SIZE) / CHUNK_SIZE), cz, CHUNK_SIZE, 1));
 
+const STONES = /rock|stone|basalt/i;
+
 describe('downloaded plants', () => {
   it('reads every model, standing on the ground, light enough to draw by the hundred', () => {
     const shapes = readShapes(plantFile());
@@ -30,12 +32,13 @@ describe('downloaded plants', () => {
     for (const b of BIOMES) {
       expect(SPECS[b].flora.length).toBeGreaterThanOrEqual(3);
       for (const [kind] of [...SPECS[b].flora, ...SPECS[b].plants]) {
-        expect(owner.has(kind), kind).toBe(false);
+        // Stones may be shared.
+        if (!STONES.test(kind)) expect(owner.has(kind), kind).toBe(false);
         owner.set(kind, b);
       }
     }
     // Every kind there is grows somewhere, but for the stones, which biomes may share.
-    for (const kind of PLANT_KINDS) if (!/rock|stone|basalt/i.test(kind)) expect(owner.has(kind), kind).toBe(true);
+    for (const kind of PLANT_KINDS) if (!STONES.test(kind)) expect(owner.has(kind), kind).toBe(true);
   });
 });
 

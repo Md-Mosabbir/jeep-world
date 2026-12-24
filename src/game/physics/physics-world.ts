@@ -26,6 +26,7 @@ export class PhysicsWorld {
   readonly rapier: RAPIER.World;
   /** Trees, rocks, walls and the rest that stands still. */
   readonly solids: SolidField;
+  private readonly movers = new Set<(dt: number) => void>();
   private readonly tiles = new Map<string, RAPIER.Collider>();
   /** Heights worked out ahead, a line at a time, for tiles not made yet. */
   private readonly ahead = new Map<string, { heights: Float32Array; lines: number }>();
@@ -119,6 +120,25 @@ export class PhysicsWorld {
   /** Adds a solid thing; call the returned function to take it away. */
   addSolid(s: Solid): () => void {
     return this.solids.add(s);
+  }
+
+  /** Called before every step, for things that move by themselves. Returns how to stop it. */
+  eachStep(fn: (dt: number) => void): () => void {
+    this.movers.add(fn);
+    return () => void this.movers.delete(fn);
+  }
+
+  /** Moves everything on by STEP seconds. */
+  step(): void {
+    for (const fn of this.movers) fn(STEP);
+    this.rapier.step();
+  }
+
+  /** Whether two colliders met in the last step. */
+  touching(a: RAPIER.Collider, b: RAPIER.Collider): boolean {
+    let hit = false;
+    this.rapier.contactPair(a, b, m => void (hit ||= m.numContacts() > 0));
+    return hit;
   }
 
   dispose(): void {

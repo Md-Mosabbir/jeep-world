@@ -79,6 +79,10 @@ export class Session {
       players: [], colour: freeColour(), host: null, notice: null, race: null, results: [], finished: false,
     };
     demo.setPaint(COLOURS[this.view.colour]!.paint);
+    demo.toys.say = text => this.notify(text);
+    demo.toys.tell = (id, state) => {
+      if (this.room?.players.length) this.room.sendBall(id, state);
+    };
     this.timers = [setInterval(() => this.sendPose(), POSE_MS), setInterval(() => this.room?.tidy(), 1000)];
     window.addEventListener('pagehide', this.bye);
     window.addEventListener('pageshow', this.back);
@@ -136,6 +140,7 @@ export class Session {
       this.room = new Room(profile, wire, {
         changed: () => this.refresh(),
         pose: (code, p) => this.gotPose(code, p),
+        ball: (id, state) => this.demo.toys.hear(id, state),
         gone: code => this.demo.others.remove(code),
         race: r => this.startRun(r),
         notice: text => this.notify(text),

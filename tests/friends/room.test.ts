@@ -10,10 +10,11 @@ const POSE = [1, 2, 3, 4, 0, 0, 0, 1, 0, 5, 0, 0.3, 0.3, 0.3, 0.3];
 const [A, B, C] = ['AAAAAAA', 'BBBBBBB', 'CCCCCCC'];
 
 function player(ex: Exchange, code: string, clock = { now: 0 }) {
-  const log = { poses: [] as string[], gone: [] as string[], races: [] as (Race | null)[], notices: [] as string[] };
+  const log = { poses: [] as string[], balls: [] as string[], gone: [] as string[], races: [] as (Race | null)[], notices: [] as string[] };
   const room = new Room({ code, name: `P${code[0]}` }, ex.open(code), {
     changed() {},
     pose: c => log.poses.push(c),
+    ball: id => void log.balls.push(id),
     gone: c => log.gone.push(c),
     race: r => log.races.push(r),
     notice: t => log.notices.push(t),
@@ -43,6 +44,16 @@ describe('rooms', () => {
     a.room.sendPose(POSE);
     await settle();
     expect([a.log.poses, b.log.poses, c.log.poses.sort()]).toEqual([[B], [A], [A, B]]);
+  });
+
+  it('tells all the others where a kicked ball went', async () => {
+    const { a, b, c } = await party();
+    const state = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    b.room.sendBall('0,2', state);
+    a.room.sendBall('-1,4', state);
+    b.room.sendBall('somewhere', state);
+    await settle();
+    expect([a.log.balls, b.log.balls, c.log.balls.sort()]).toEqual([['0,2'], ['-1,4'], ['-1,4', '0,2']]);
   });
 
   it('gives everyone their own colour, which all agree on', async () => {

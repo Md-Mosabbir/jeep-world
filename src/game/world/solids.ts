@@ -64,7 +64,6 @@ export const KIT_SOLIDS: Record<(typeof KIT_KINDS)[number], Blueprint | null> = 
     box(0.4, 1.2, 0.05, 0.8, 0.8, 0.8, [0, 0.4, 0]),
     box(-1.1, 0.35, 0.9, 0.8, 0.8, 0.8, [0, 0.9, 0.4]),
   ],
-  bowling: null,
   cones: null,
   outhouse: [box(0, 0.9, 0, 1.2, 2.6, 1.2)],
   lanterns: [pole(-3, 0, 0.09, -0.4, 3.3), pole(3, 0, 0.09, -0.4, 3.3)],

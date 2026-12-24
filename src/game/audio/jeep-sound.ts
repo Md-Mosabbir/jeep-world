@@ -46,6 +46,10 @@ export interface SoundState {
   /** Blasts so far, and how loud the last one is here (0..1). */
   blasts: number;
   blastLevel: number;
+  /** Knocks so far against balls, pins and other jeeps, how hard the last was (0..1), and whether pins rang. */
+  knocks: number;
+  knockLevel: number;
+  knockHollow: boolean;
   /** How fast the world runs: under 1 in slow motion. */
   pace: number;
   /** Lightning strikes so far. */
@@ -89,6 +93,7 @@ export class JeepSound {
   private scored = -1;
   private strikes = -1;
   private blasts = -1;
+  private knocks = -1;
   private splashIn = 0;
   private clock = 0;
 
@@ -212,6 +217,8 @@ export class JeepSound {
     this.strikes = s.strikes;
     if (this.blasts >= 0 && s.blasts > this.blasts) this.boom(s.blastLevel, s.pace);
     this.blasts = s.blasts;
+    if (this.knocks >= 0 && s.knocks > this.knocks) this.knock(s.knockLevel, s.knockHollow, s.pace);
+    this.knocks = s.knocks;
   }
 
   /** Stops every sound this made (the synth stays). */
@@ -291,6 +298,17 @@ export class JeepSound {
     // The springs creak as they come back up.
     s.tone({ type: "triangle", freq: 640, freqEnd: 520, level: 0.03 + strength * 0.04, decay: 0.16, delay: 0.09 });
     s.tone({ type: "triangle", freq: 560, freqEnd: 600, level: 0.02 + strength * 0.03, decay: 0.12, delay: 0.24 });
+  }
+
+  /** A thump on leather or metal; with pins, a clatter of wood after it. */
+  private knock(level: number, hollow: boolean, pace: number): void {
+    const s = this.synth;
+    const slow = 0.6 + 0.4 * pace;
+    s.tone({ freq: (hollow ? 210 : 150) * slow, freqEnd: 52, level: 0.2 + 0.4 * level, decay: 0.16 / slow });
+    s.burst({ colour: "brown", freq: 1500 * slow, freqEnd: 200, level: 0.25 * level, decay: 0.09 });
+    if (!hollow) return;
+    for (let i = 0; i < 3 + level * 8; i++)
+      s.burst({ colour: "pink", type: "bandpass", freq: 900 + Math.random() * 1500, level: 0.16 * level, decay: 0.045, delay: 0.03 + Math.random() * 0.5, pan: Math.random() - 0.5 });
   }
 
   private boom(level: number, pace: number): void {

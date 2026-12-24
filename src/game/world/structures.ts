@@ -12,6 +12,8 @@ import { stuntLayout, villageLayout, type Layout } from './layouts';
 import { CELL, DEEP, EAST, NORTH, SAND, SAND_DARK, SOUTH, STONE, STONE_DARK, WEST, WOOD, YELLOW, block, hide, plaza, post, ramp } from './masonry';
 import { DESERT_HOUSES, MEADOW_HOUSES, SNOW_HOUSES } from './pieces';
 import type { PlantKind } from './plants';
+import { bowlingAlley } from './alley';
+import { ALLEY } from './toys';
 import { brokenBridge, chapel, emberGate, gateGarden, podVillage, skyGate, voidSpires } from './wonders';
 
 const castle = (paint: Paint): Blueprint => {
@@ -153,6 +155,8 @@ export interface StructureSpec {
   bombs?: readonly (readonly [BombKind, number, number])[];
   /** Height of its own floor over that ground: what stands in it stands on this (m). */
   floor?: number;
+  /** No grass grows this far across and along from its middle (m). */
+  bare?: readonly [number, number];
   /** Ground levelled for it (m from its middle). */
   radius: number;
   biomes: readonly Biome[];
@@ -178,6 +182,7 @@ export const STRUCTURES = {
   pyramid: { parts: pyramid, sizes: [0.6, 1], radius: 26, biomes: ['desert'] },
   arch: { parts: arch(0xd9774a, 0xa8452f), sizes: [0.7, 1.1], radius: 17, biomes: ['badlands', 'desert'] },
   stuntPark: { parts: [], layout: stuntLayout, bombs: [['tnt', 17, 6], ['mine', -17, 6], ['fireworks', 17, -8], ['barrel', -17, -8]], radius: 21, biomes: ['meadow', 'desert', 'badlands', 'snow', 'glowwood', 'blossom', 'jade', 'hollow', 'ember', 'cinder', 'cloudsea', 'hushwood'] },
+  bowling: { parts: bowlingAlley, bare: [ALLEY.half + 1.2, ALLEY.length / 2 + 3], radius: 22, biomes: ['meadow', 'desert', 'badlands', 'snow', 'glowwood', 'blossom', 'jade', 'hollow', 'ember', 'cinder', 'cloudsea', 'hushwood'] },
   iceFort: { parts: iceFort, plants: ring('iceCrystals', 9, i => 1.5 + 0.9 * Math.abs(Math.sin(i * 2.4))), radius: 18, biomes: ['snow'] },
   temple: { parts: temple(0xd9d2c4, STONE_DARK), sizes: [0.8, 1.1], radius: 16, biomes: ['meadow', 'badlands'] },
   glowTemple: { parts: temple(0x7f9f9a, 0x47386b, 1), sizes: [0.8, 1.1], radius: 16, biomes: ['glowwood'] },

@@ -116,9 +116,9 @@ export class Sites {
     const { land } = this;
     const near = 26 + 30 * h(1);
     let spot = this.spot(i, j, STRUCTURE_CELL, near, h);
-    // Stunt parks fit anywhere, so they take a smaller share.
-    const own = structuresOf(land.biome(spot.x, spot.z)).filter(k => k !== 'stuntPark');
-    const kinds: StructureKind[] = [...own, ...own, ...own, 'stuntPark'];
+    // Stunt parks and bowling alleys fit anywhere, so they take a smaller share.
+    const own = structuresOf(land.biome(spot.x, spot.z)).filter(k => k !== 'stuntPark' && k !== 'bowling');
+    const kinds: StructureKind[] = [...own, ...own, ...own, 'stuntPark', 'bowling'];
     const kind = kinds[Math.floor(h(6) * kinds.length)]!;
     const { radius: drawn, sizes = [1, 1], floor = 0 }: StructureSpec = STRUCTURES[kind];
     const scale = sizes[0] + (sizes[1] - sizes[0]) * h(9);

@@ -17,7 +17,6 @@ const FOOT: Partial<Record<KitKind, readonly [reach: number, uneven: number]>> =
   bench: [1, 0.5],
   bricks: [1.7, 0.7],
   crates: [1.5, 0.7],
-  bowling: [2.4, 0.5],
   cones: [3.4, 0.7],
   outhouse: [0.8, 0.5],
   lanterns: [3, 1.2],

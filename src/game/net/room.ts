@@ -24,6 +24,8 @@ export interface RoomEvents {
   /** Players, the race or its results changed. */
   changed(): void;
   pose(code: string, p: Pose): void;
+  /** Somebody kicked a football. */
+  ball(id: string, state: readonly number[]): void;
   gone(code: string): void;
   /** A race starts now, or null when it was called off. */
   race(r: Race | null): void;
@@ -244,6 +246,9 @@ export class Room {
       case 'pose':
         this.events.pose(code, m.p);
         return this.tell({ k: 'pose', code, p: m.p }, code);
+      case 'ball':
+        this.events.ball(m.id, m.b);
+        return this.tell(m, code);
       case 'pass':
         if (m.id !== this.race?.id) return;
         this.record(code, m.n, m.ms);
@@ -270,6 +275,8 @@ export class Room {
     switch (m.k) {
       case 'pose':
         return this.events.pose(m.code ?? link.code, m.p);
+      case 'ball':
+        return this.events.ball(m.id, m.b);
       case 'join':
         this.players = [...this.players.filter(p => p.code !== m.code), { code: m.code, name: m.name, colour: m.colour }];
         this.events.notice(`${m.name} joined`);
@@ -308,6 +315,11 @@ export class Room {
   sendPose(p: Pose): void {
     if (this.host) this.host.send({ k: 'pose', p });
     else this.tell({ k: 'pose', code: this.me.code, p });
+  }
+
+  sendBall(id: string, b: readonly number[]): void {
+    if (this.host) this.host.send({ k: 'ball', id, b });
+    else this.tell({ k: 'ball', id, b });
   }
 
   /** Starts a race for everyone here. `points` runs from the start through the checkpoints to the finish. */

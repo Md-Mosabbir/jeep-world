@@ -52,6 +52,7 @@ import {
 import { linear } from "./palette";
 import { isTaken, settle, takenBy } from "./footing";
 import { hash2, type World } from "./terrain";
+import type { Biome } from "../world/biomes";
 import {
   CAMERA_STEP,
   RAMP_HALF_WIDTH,
@@ -105,10 +106,6 @@ const BENCH_TOP = C(0xc9864f);
 const BRICKS = [C(0xb5523b), C(0xc4634a), C(0xa3462f)];
 const CRATE = C(0xd8352a);
 const BAND = C(0xffc32e);
-const PIN = C(0xf7f3ea);
-const PIN_BAND = C(0xd8352a);
-const BALL = C(0x3b4cc0);
-const LANE = C(0xe8d5a8);
 const CONE = C(0xff7a1a);
 const WHITE = C(0xfbf7ef);
 const MOON = C(0xffe28a);
@@ -472,26 +469,6 @@ export function cratesGeometry(): BufferGeometry {
   return b.build();
 }
 
-/** A bowling set (his Bowling area): ten pins in their triangle and a ball rolling up. */
-export function bowlingGeometry(): BufferGeometry {
-  const b = new Builder();
-  const pin = (x: number, z: number) => {
-    b.add(new CylinderGeometry(0.07, 0.11, 0.42, 8), at(x, 0.21, z), PIN);
-    b.add(new SphereGeometry(0.1, 8, 6), at(x, 0.5, z), PIN);
-    b.add(
-      new CylinderGeometry(0.075, 0.075, 0.06, 8),
-      at(x, 0.36, z),
-      PIN_BAND,
-    );
-  };
-  for (let row = 0; row < 4; row++)
-    for (let i = 0; i <= row; i++) pin((i - row / 2) * 0.32, row * 0.3);
-  b.add(new SphereGeometry(0.28, 12, 8), at(0.2, 0.28, -2.4), BALL);
-  // A pale lane under them.
-  b.add(new BoxGeometry(1.6, 0.04, 4.4), at(0, 0.0, -0.9), LANE);
-  return b.build();
-}
-
 /** Traffic cones (his Circuit area) around a slalom. */
 export function conesGeometry(): BufferGeometry {
   const b = new Builder();
@@ -849,7 +826,6 @@ export const KIT_KINDS = [
   "bench",
   "bricks",
   "crates",
-  "bowling",
   "cones",
   "outhouse",
   "lanterns",
@@ -864,7 +840,6 @@ export const FUN_KINDS = [
   "bench",
   "bricks",
   "crates",
-  "bowling",
   "cones",
   "outhouse",
   "lanterns",
@@ -944,7 +919,6 @@ const KINDS: Record<KitKind, KindSpec> = {
   bench: { geometry: benchGeometry, perChunk: 0.4, shadows: true },
   bricks: { geometry: bricksGeometry, perChunk: 0.4, shadows: true },
   crates: { geometry: cratesGeometry, perChunk: 0.4, shadows: true },
-  bowling: { geometry: bowlingGeometry, perChunk: 0.4, shadows: true },
   cones: { geometry: conesGeometry, perChunk: 0.4, shadows: true },
   outhouse: {
     geometry: outhouseGeometry,
@@ -1409,7 +1383,7 @@ function planEverything(
         fo < 0.3 &&
         ny > 0.95 &&
         roadOff(x, z) > 9 &&
-        r(14) < 0.012 * density
+        r(14) < 0.035 * density
       ) {
         out.push({
           kind: "hay",
@@ -1422,7 +1396,7 @@ function planEverything(
       }
     }
   }
-  // Now and then a fun spot near the road, facing it: a bench, bricks, crates, bowling pins,
+  // Now and then a fun spot near the road, facing it: a bench, bricks, crates,
   // cones, an outhouse, lanterns or a cookie stand.
   if (h(42) < 0.8) {
     // A few tries for a flat, dry spot; the first one that fits gets it.
@@ -1456,12 +1430,13 @@ function planEverything(
 }
 
 /** Soft green-country things that would look lost in sand or snow. */
-const MEADOW_ONLY = new Set<KitKind>(["hay", "log", "stump", "windmill"]);
+const GREEN: readonly Biome[] = ["meadow", "blossom", "hushwood", "cloudsea"];
+const GREEN_ONLY = new Set<KitKind>(["hay", "log", "stump"]);
 
 /** Where the kit's props go on one chunk, leaving out what doesn't suit the biome. */
 export function planKit(world: World, cx: number, cz: number, size: number, density: number): Placement[] {
   return planEverything(world, cx, cz, size, density)
-    .filter((p) => !MEADOW_ONLY.has(p.kind) || world.biome(p.x, p.z) === "meadow")
+    .filter((p) => !GREEN_ONLY.has(p.kind) || GREEN.includes(world.biome(p.x, p.z)))
     // No fence runs along a steep bank.
     .filter((p) => p.kind !== "fence" || world.normalY(p.x, p.z) > 0.8)
     .flatMap((p) => settle(world, p, size) ?? [])

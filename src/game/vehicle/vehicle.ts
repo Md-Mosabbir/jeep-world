@@ -18,7 +18,7 @@ import { RAPIER } from '../physics/rapier';
 import type { DriveInput } from './drive-input';
 import { MOUNT_Y, SUSPENSION_BUMP, SUSPENSION_DROOP, SUSPENSION_REST, WHEELBASE, WHEELS, WHEEL_RADIUS, WHEEL_REST_Y } from './shape';
 
-const MASS = 10;
+export const MASS = 10;
 /** Centre of mass, low so it sits firmly on its wheels. */
 const MASS_Y = -0.3;
 /** Turning inertia per kilogram: pitch, yaw, roll. */
@@ -242,6 +242,11 @@ export class Vehicle {
     return length(v3(this.body.angvel()));
   }
 
+  /** What of it bumps into balls and other jeeps. */
+  get shells(): readonly RAPIER.Collider[] {
+    return [this.bumper];
+  }
+
   /** Its speed over the world (m/s). */
   get motion(): V3 {
     return this.velocity;
@@ -341,7 +346,7 @@ export class Vehicle {
     this.selfRight(up, down, touching, input.throttle, dt);
 
     const before = { lift: this.body.linvel().y, spin: this.spin };
-    this.physics.rapier.step();
+    this.physics.step();
     this.feel(before);
     this.velocity = v3(this.body.linvel());
     this.keepInWorld();

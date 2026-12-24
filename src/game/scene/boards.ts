@@ -19,6 +19,7 @@ import {
   UnsignedByteType,
   type BufferGeometry,
   type Group,
+  type Material,
   type Node,
 } from 'three/webgpu';
 import { attribute, color, texture, uv, vec2 } from 'three/tsl';
@@ -184,6 +185,12 @@ export class Boards {
     this.frames[k]!.rotation.set(0, spot.yaw, 0);
     const solids = this.addSolid ? blueprintSolids(BOARD_SOLIDS, [spot.x, y, spot.z], spot.yaw).map(this.addSolid) : [];
     this.stands[k] = { n, spot, solids };
+  }
+
+  /** One board's picture, to hang somewhere else too. */
+  poster(id: BoardId): { geometry(width: number, height: number): BufferGeometry; material: Material } {
+    const i = BOARDS.findIndex(b => b.id === id);
+    return { geometry: (w, h) => new PlaneGeometry(w, h), material: this.faces[i]!.material as Material };
   }
 
   nearest(): NearBoard | null {

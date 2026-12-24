@@ -1,8 +1,8 @@
 /** Friends' jeeps, moved by the poses that arrive, each with its driver's name over it. */
 import { CanvasTexture, Sprite, SpriteNodeMaterial, type Object3D, type Vector3 } from 'three/webgpu';
 import type { Toucher } from '../effects/bombs';
-import type { Quat } from '../physics/math';
-import { Motion } from '../net/motion';
+import type { Quat, V3 } from '../physics/math';
+import { Motion, type Shown } from '../net/motion';
 import type { Pose } from '../net/protocol';
 import { COLOURS } from '../net/colours';
 import type { Player } from '../net/identity';
@@ -67,11 +67,20 @@ export class OtherJeeps {
       if (known) yield { x: s.x, y: s.y, z: s.z, heading: headingOf(s.quaternion), velocity: STILL };
   }
 
-  update(camera: Vector3, tint: Vector3): void {
+  /** Where every friend's jeep is shown, by code. */
+  get followed(): ReadonlyMap<string, Shown> {
+    const out = new Map<string, Shown>();
+    for (const [code, { motion }] of this.jeeps) if (motion.known) out.set(code, motion.shown);
+    return out;
+  }
+
+  /** `shoved`: how far each one was just knocked from where the line has it. */
+  update(camera: Vector3, tint: Vector3, shoved: (code: string) => V3 | null = () => null): void {
     const now = performance.now();
     for (const [code, o] of this.jeeps) {
       const s = o.motion.update(now);
-      o.model.sync(s);
+      const by = shoved(code);
+      o.model.sync(by ? { ...s, x: s.x + by[0], y: s.y + by[1], z: s.z + by[2] } : s);
       o.model.lightTint = tint;
       const { name, colour } = this.players.get(code)!;
       const looks = `${colour} ${name}`;

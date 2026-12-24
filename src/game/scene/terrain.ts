@@ -7,6 +7,7 @@
  * Coordinates: metres, y up. The road runs along +z forever, weaving in x.
  */
 
+import { STRUCTURES, type StructureSpec } from '../world/structures';
 import { SPECS, strongest, weigh, type Biome, type Weights, mixGrass } from '../world/biomes';
 import { CAVE, PAD_REACH, ROOF, Sites, caveCoords, caveCut, caveFloor, type Cave } from '../world/sites';
 import { hash2 } from './hash';
@@ -279,6 +280,17 @@ export class World {
     return 0;
   }
 
+  /** Whether a village square or a bowling lane covers the ground here, so no grass grows through it. */
+  private built(x: number, z: number): boolean {
+    return this.sites.structuresNear(x, z, 45).some(s => {
+      const lane = (STRUCTURES[s.kind] as StructureSpec).bare;
+      const [dx, dz] = [x - s.x, z - s.z];
+      if (!lane) return s.floor > 0 && Math.hypot(dx, dz) < s.radius;
+      const [c, n] = [Math.cos(s.yaw), Math.sin(s.yaw)];
+      return Math.abs(dx * c - dz * n) < lane[0] && Math.abs(dx * n + dz * c) < lane[1];
+    });
+  }
+
   /** The cave (x, z) is in, if any. */
   caveAt(x: number, z: number): { cave: Cave; t: number; side: number } | null {
     for (const cave of this.sites.cavesNear(x, z)) {
@@ -415,7 +427,7 @@ export class World {
     // A bare shore around the water, in his orange dirt.
     if (w && w.d < 1.12) return 'dirt';
     if (this.caveAt(x, z)) return 'cave';
-    if (this.floor(x, z) > 0) return 'paved';
+    if (this.built(x, z)) return 'paved';
     const d = Math.abs(this.roadDistance(x, z));
     if (d < ROAD_HALF_WIDTH + 0.6 + this.n3.noise(x / 3, z / 3) * 0.5) return 'dirt';
     if (normalY < 0.7 + this.n3.noise(x / 9, z / 9) * 0.04) return 'rock';

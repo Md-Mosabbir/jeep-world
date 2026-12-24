@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { World } from '../../src/game/scene/terrain';
 import { blueprintSolids } from '../../src/game/world/blueprint';
 import { PIECES } from '../../src/game/world/pieces';
+import { STRUCTURES, type StructureSpec } from '../../src/game/world/structures';
 import { piecesOf, type Structure } from '../../src/game/world/sites';
 
 const world = new World(1337);
@@ -11,7 +12,7 @@ for (let i = -12; i < 12; i++)
     const s = world.sites.structureIn(i, j);
     if (s) found.push(s);
   }
-const villages = found.filter(s => /illage/.test(s.kind));
+const villages = found.filter(s => (STRUCTURES[s.kind] as StructureSpec).floor);
 const houses = (s: Structure) => piecesOf(s, 1337).filter(p => /House/.test(p.kind));
 
 describe('villages', () => {

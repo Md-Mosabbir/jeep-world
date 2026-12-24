@@ -8,7 +8,7 @@ import { MAX_POINTS } from '../race/course';
 import { cleanCode, cleanName, type Player } from './identity';
 
 /** Raise this when messages or the world itself change, so old and new pages don't mix. */
-export const VERSION = 3;
+export const VERSION = 4;
 export const MAX_PLAYERS = 8;
 
 /** Sender's clock (ms), x, y, z, quaternion x y z w, steering angle, speed, boosting, the four springs' lengths. */
@@ -29,6 +29,8 @@ export type Msg =
   | { k: 'left'; code: string }
   /** A pose. From the host it says whose; from a guest it is the guest's own. */
   | { k: 'pose'; p: Pose; code?: string }
+  /** Where a kicked football went: place, velocity and spin. */
+  | { k: 'ball'; id: string; b: readonly number[] }
   | { k: 'want-race'; points: Point[] }
   | { k: 'race'; race: Race }
   | { k: 'pass'; id: string; n: number; ms: number; code?: string }
@@ -83,6 +85,10 @@ export function parse(data: unknown): Msg | null {
       return code ? { k: 'left', code } : null;
     case 'pose':
       return Array.isArray(m.p) && m.p.length === POSE_SIZE && m.p.every(num) ? { k: 'pose', p: m.p, code } : null;
+    case 'ball':
+      return typeof m.id === 'string' && /^-?\d{1,7},-?\d{1,7}$/.test(m.id) && Array.isArray(m.b) && m.b.length === 9 && m.b.every((v, i) => num(v) && Math.abs(v) < (i < 3 ? 1e7 : 200))
+        ? { k: 'ball', id: m.id, b: m.b }
+        : null;
     case 'want-race': {
       const p = points(m.points);
       return p && { k: 'want-race', points: p };

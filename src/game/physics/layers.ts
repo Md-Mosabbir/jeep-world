@@ -7,6 +7,8 @@ const GROUND = 1;
 const SOLID = 2;
 const JEEP = 4;
 const THIN = 8;
+/** Balls, pins and friends' jeeps: they meet the bumper, and wheels don't stand on them. */
+const MOVER = 16;
 const ALL = 0xffff;
 
 /** Rapier's packing: what it is, then what it meets. */
@@ -18,9 +20,14 @@ export const LAYERS = {
   /** Fences and posts: too thin for a wheel to stand on. */
   thin: groups(THIN, ALL),
   /** The shell for the ground. */
-  hull: groups(JEEP, ALL & ~SOLID & ~THIN),
+  hull: groups(JEEP, ALL & ~SOLID & ~THIN & ~MOVER),
   /** The shell for trees, walls and rocks. */
   bumper: groups(JEEP, ALL & ~GROUND),
   /** What the wheels roll on. */
-  wheels: groups(JEEP, ALL & ~THIN),
+  wheels: groups(JEEP, ALL & ~THIN & ~MOVER),
+  /** Balls find the ground by themselves (see toys.ts). */
+  ball: groups(MOVER, ALL & ~GROUND),
+  pin: groups(MOVER, ALL),
+  /** A friend's jeep already knows where the walls are on its own screen. */
+  friend: groups(MOVER, JEEP | MOVER),
 };
