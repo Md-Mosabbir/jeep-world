@@ -575,6 +575,7 @@ export async function createDemo(
     cycle.night,
     await boardPixels,
     quality.shadowMap > 0,
+    (s) => vehicle.physics.addSolid(s),
   );
   const water = waterMaterial({
     cycle,

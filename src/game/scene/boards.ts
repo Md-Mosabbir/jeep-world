@@ -23,10 +23,14 @@ import {
 } from 'three/webgpu';
 import { attribute, color, texture, uv, vec2 } from 'three/tsl';
 import { defaultMaterial, type ShadingContext } from './foliage';
+import { unevenness, type Taken } from './footing';
 import { Builder, at } from './kit';
 import { linear } from './palette';
 import type { Pixels } from './png';
 import type { World } from './terrain';
+import type { Solid } from '../physics/physics-world';
+import { blueprintSolids } from '../world/blueprint';
+import { BOARD_SOLIDS } from '../world/solids';
 
 export const BOARDS = [
   { id: 'site', label: 'mosabbir.tech', url: 'https://mosabbir.tech' },
@@ -60,11 +64,28 @@ export function boardSpot(world: World, n: number): { board: (typeof BOARDS)[num
   const board = BOARDS[((n % 3) + 3) % 3]!;
   const side = ((n % 2) + 2) % 2 ? 1 : -1;
   const slope = world.roadSlope(z);
-  const x = world.roadX(z) + side * OFFSET * Math.sqrt(1 + slope * slope);
+  // On the other side of the road where its own is a hillside.
+  const uneven = (x: number) => {
+    const { drop, rise } = unevenness(world, x, z, 2.4);
+    return drop + rise;
+  };
+  const [own, other] = [side, -side].map(s => world.roadX(z) + s * OFFSET * Math.sqrt(1 + slope * slope)) as [number, number];
+  const lean = uneven(own);
+  const x = lean > 1.6 && uneven(other) < lean ? other : own;
   // Face a point on the road some way back, where the jeep comes from.
   const tz = z - 32;
   const tx = world.roadX(tz);
   return { board, x, z, yaw: Math.atan2(tx - x, tz - z) };
+}
+
+/** The room the boards between two places along the road take. */
+export function boardsIn(world: World, z0: number, z1: number): Taken[] {
+  const out: Taken[] = [];
+  for (let n = Math.ceil((z0 - BOARD_FIRST) / BOARD_SPACING); BOARD_FIRST + n * BOARD_SPACING < z1; n++) {
+    const { x, z } = boardSpot(world, n);
+    out.push({ x, z, room: FACE_W / 2 + 0.4 });
+  }
+  return out;
 }
 
 function frameGeometry(): BufferGeometry {
@@ -72,7 +93,7 @@ function frameGeometry(): BufferGeometry {
   const dark = linear(0x6e4a2f);
   const cut = linear(0xe3c48f);
   const b = new Builder();
-  for (const x of [-2.2, 2.2]) b.add(new BoxGeometry(0.32, FACE_Y + 3, 0.32), at(x, (FACE_Y + 3) / 2 - 1.6, -0.36), dark, { top: cut });
+  for (const x of [-2.2, 2.2]) b.add(new BoxGeometry(0.32, FACE_Y + 5, 0.32), at(x, (FACE_Y + 5) / 2 - 3.6, -0.36), dark, { top: cut });
   b.add(new BoxGeometry(FACE_W + 0.5, FACE_H + 0.5, 0.24), at(0, FACE_Y, -0.13), wood, { top: cut });
   // A little roof plank to keep the rain off.
   b.add(new BoxGeometry(FACE_W + 0.9, 0.16, 0.7), at(0, FACE_Y + FACE_H / 2 + 0.35, 0.05, 0.25), dark, { top: wood });
@@ -87,6 +108,8 @@ export class Boards {
   private readonly faceGeos: PlaneGeometry[] = [];
   private readonly mats: { dispose(): void }[] = [];
   private near: NearBoard | null = null;
+  /** Which spot each board stands at now, and how to take its solid parts away. */
+  private readonly stands: { n: number; spot: ReturnType<typeof boardSpot>; solids: (() => void)[] }[] = [];
 
   constructor(
     private readonly world: World,
@@ -95,6 +118,7 @@ export class Boards {
     night: Node<'float'>,
     pixels: Pixels | null,
     shadows: boolean,
+    private readonly addSolid?: (s: Solid) => () => void,
   ) {
     this.tex = pixels ? new DataTexture(pixels.data, pixels.width, pixels.height, RGBAFormat, UnsignedByteType) : null;
     if (this.tex) {
@@ -143,15 +167,23 @@ export class Boards {
       // The occurrence of board k nearest n0.
       let n = n0 - 1;
       while (((n % 3) + 3) % 3 !== k) n++;
-      const s = boardSpot(this.world, n);
-      const f = this.frames[k]!;
-      f.position.set(s.x, this.world.height(s.x, s.z), s.z);
-      f.rotation.set(0, s.yaw, 0);
+      if (this.stands[k]?.n !== n) this.move(k, n);
+      const s = this.stands[k]!.spot;
       const d = Math.hypot(s.x - jx, s.z - jz);
       // Close, and not yet far behind.
       if (d < 45 && s.z > jz - 12 && (!best || d < best.distance)) best = { id: s.board.id, label: s.board.label, url: s.board.url, distance: d };
     }
     this.near = best;
+  }
+
+  private move(k: number, n: number): void {
+    for (const remove of this.stands[k]?.solids ?? []) remove();
+    const spot = boardSpot(this.world, n);
+    const y = this.world.height(spot.x, spot.z);
+    this.frames[k]!.position.set(spot.x, y, spot.z);
+    this.frames[k]!.rotation.set(0, spot.yaw, 0);
+    const solids = this.addSolid ? blueprintSolids(BOARD_SOLIDS, [spot.x, y, spot.z], spot.yaw).map(this.addSolid) : [];
+    this.stands[k] = { n, spot, solids };
   }
 
   nearest(): NearBoard | null {

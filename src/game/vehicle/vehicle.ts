@@ -12,6 +12,7 @@ import { Dance } from '../abilities/dance';
 import { Dodge } from '../abilities/dodge';
 import { Drift } from '../abilities/drift';
 import { add, axisAngle, blend, clamp, clamp1, cross, dot, flatten, length, mul, normalize, rotate, type Quat, type V3 } from '../physics/math';
+import { LAYERS } from '../physics/layers';
 import { GRAVITY, PhysicsWorld, STEP } from '../physics/physics-world';
 import { RAPIER } from '../physics/rapier';
 import type { DriveInput } from './drive-input';
@@ -109,7 +110,9 @@ export class Vehicle {
   readonly physics: PhysicsWorld;
 
   private readonly body: RAPIER.RigidBody;
+  /** What touches the ground, and what touches the things on it (see physics/layers.ts). */
   private readonly hull: RAPIER.Collider;
+  private readonly bumper: RAPIER.Collider;
   private readonly wheels: RAPIER.DynamicRayCastVehicleController;
   private readonly turns = new TurnCounter();
   private velocity: V3 = [0, 0, 0];
@@ -137,7 +140,18 @@ export class Vehicle {
       true,
     );
     this.hull = r.createCollider(
-      RAPIER.ColliderDesc.roundCuboid(0.62, 0.55, 1.3, 0.12).setTranslation(0, 0.2, 0).setDensity(0).setFriction(0.5),
+      RAPIER.ColliderDesc.roundCuboid(0.62, 0.55, 1.3, 0.12).setTranslation(0, 0.2, 0).setDensity(0).setFriction(0.5).setCollisionGroups(LAYERS.hull),
+      this.body,
+    );
+    // As wide as the wheels, so a wheel never ends up inside a wall, with round corners that slip past trunks.
+    this.bumper = r.createCollider(
+      RAPIER.ColliderDesc.roundCuboid(0.62, 0.35, 1.1, 0.32)
+        .setTranslation(0, 0.2, 0)
+        .setDensity(0)
+        .setFriction(0.15)
+        .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
+        .setRestitution(0.1)
+        .setCollisionGroups(LAYERS.bumper),
       this.body,
     );
     this.wheels = r.createVehicleController(this.body);
@@ -491,11 +505,12 @@ export class Vehicle {
 
   private hullTouching(): boolean {
     let hit = false;
-    this.physics.rapier.contactPairsWith(this.hull, other => {
-      this.physics.rapier.contactPair(this.hull, other, m => {
-        if (m.numContacts() > 0) hit = true;
+    for (const shell of [this.hull, this.bumper])
+      this.physics.rapier.contactPairsWith(shell, other => {
+        this.physics.rapier.contactPair(shell, other, m => {
+          if (m.numContacts() > 0) hit = true;
+        });
       });
-    });
     return hit;
   }
 

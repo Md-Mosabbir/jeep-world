@@ -50,6 +50,7 @@ import {
   type Wind,
 } from "./foliage";
 import { linear } from "./palette";
+import { isTaken, settle, takenBy } from "./footing";
 import { hash2, type World } from "./terrain";
 import {
   CAMERA_STEP,
@@ -137,8 +138,8 @@ export function fenceGeometry(): BufferGeometry {
   const b = new Builder();
   for (const z of [-1.25, 1.25])
     b.add(
-      new BoxGeometry(0.16, 1.7, 0.16),
-      at(0, 0.3, z, 0.04, 0, 0.03),
+      new BoxGeometry(0.16, 2.3, 0.16),
+      at(0, 0, z, 0.04, 0, 0.03),
       WOOD_DARK,
       { top: WOOD_CUT },
     );
@@ -216,16 +217,16 @@ export function campGeometry(): BufferGeometry {
   // Tent: a triangular prism along z, a flat side down.
   b.add(
     new CylinderGeometry(1.3, 1.3, 2.6, 3),
-    at(0, 0.62, 0, Math.PI / 2, 0, Math.PI / 2),
+    at(0, 0.62, 0, Math.PI / 2, Math.PI, 0),
     TENT,
     { top: TENT },
   );
   b.add(
     new CylinderGeometry(0.5, 0.5, 0.02, 3),
-    at(0, 0.3, 1.31, Math.PI / 2, 0, Math.PI / 2),
+    at(0, 0.3, 1.31, Math.PI / 2, Math.PI, 0),
     TENT_DOOR,
   );
-  b.add(new BoxGeometry(0.06, 0.06, 3.2), at(0, 1.27, 0), WOOD_DARK);
+  b.add(new BoxGeometry(0.06, 0.06, 3.2), at(0, 1.92, 0), WOOD_DARK);
   // Fire ring.
   const fx = 0.4;
   const fz = 3.2;
@@ -550,7 +551,7 @@ export function lanternsGeometry(): BufferGeometry {
   const b = new Builder();
   const span = 6;
   for (const x of [-span / 2, span / 2])
-    b.add(new CylinderGeometry(0.07, 0.09, 3.4, 6), at(x, 1.6, 0), WOOD_DARK);
+    b.add(new CylinderGeometry(0.07, 0.09, 4.2, 6), at(x, 1.2, 0), WOOD_DARK);
   const n = 7;
   for (let i = 0; i < n; i++) {
     const t = (i + 1) / (n + 1);
@@ -799,12 +800,8 @@ export const SPEEDCAM_LENS = [-1.4, 5.45, -0.55] as const;
 export function gantryGeometry(): BufferGeometry {
   const b = new Builder();
   for (const x of [-5.8, 5.8]) {
-    b.add(new CylinderGeometry(0.16, 0.22, 6.4, 8), at(x, 3.2, 0), STEEL);
-    b.add(
-      new CylinderGeometry(0.45, 0.5, 0.3, 8),
-      at(x, 0.1, 0),
-      CONCRETE_DARK,
-    );
+    // Long enough to reach the ground beside the road where it falls away.
+    b.add(new CylinderGeometry(0.16, 0.22, 9.4, 8), at(x, 1.7, 0), STEEL);
   }
   b.add(new BoxGeometry(12, 0.4, 0.4), at(0, 6.1, 0), STEEL);
   // The camera: a box hanging under the beam, lens towards oncoming cars.
@@ -1204,7 +1201,7 @@ export function planLandmarks(
     along("ramp", z);
   for (const z of featuresIn(world, z0, z0 + size, CAMERA_STEP, cameraZ))
     along("gantry", z);
-  return out;
+  return out.flatMap((p) => settle(world, p, size) ?? []);
 }
 
 /**
@@ -1462,7 +1459,9 @@ const MEADOW_ONLY = new Set<KitKind>(["hay", "log", "stump", "windmill"]);
 
 /** Where the kit's props go on one chunk, leaving out what doesn't suit the biome. */
 export function planKit(world: World, cx: number, cz: number, size: number, density: number): Placement[] {
-  return planEverything(world, cx, cz, size, density).filter(
-    (p) => !MEADOW_ONLY.has(p.kind) || world.biome(p.x, p.z) === "meadow",
-  );
+  return planEverything(world, cx, cz, size, density)
+    .filter((p) => !MEADOW_ONLY.has(p.kind) || world.biome(p.x, p.z) === "meadow")
+    .flatMap((p) => settle(world, p, size) ?? [])
+    // Where two would share a spot, the first one has it.
+    .filter((p, i, all) => !takenBy([p]).some((t) => isTaken(takenBy(all.slice(0, i)), t.x, t.z, t.room)));
 }

@@ -4,27 +4,28 @@
  * reaches them, so the world can go on for ever. The heights of the next tiles
  * are worked out two lines a step, so crossing into them never holds up a frame.
  */
+import { LAYERS } from './layers';
 import { RAPIER } from './rapier';
-import type { Quat, V3 } from './math';
+import { SolidField, type Solid } from './solid-field';
+
+export type { Solid };
 
 export const STEP = 1 / 120;
 export const GRAVITY = 11;
 /** Ground tiles: metres a side, and grid squares a side. */
 const TILE = 32;
 const CELLS = 24;
+/** A side of a ground square. The ground drawn near the jeep has the same squares, cut the same way (scene/chunks.ts). */
+export const GROUND_SQUARE = TILE / CELLS;
 
 export interface GroundShape {
   height(x: number, z: number): number;
 }
 
-/** Something solid that stands still. */
-export type Solid =
-  | { kind: 'box'; at: V3; half: V3; turn?: Quat }
-  | { kind: 'hull'; at: V3; points: Float32Array; turn?: Quat }
-  | { kind: 'mesh'; at: V3; points: Float32Array; index: Uint32Array };
-
 export class PhysicsWorld {
   readonly rapier: RAPIER.World;
+  /** Trees, rocks, walls and the rest that stands still. */
+  readonly solids: SolidField;
   private readonly tiles = new Map<string, RAPIER.Collider>();
   /** Heights worked out ahead, a line at a time, for tiles not made yet. */
   private readonly ahead = new Map<string, { heights: Float32Array; lines: number }>();
@@ -39,6 +40,7 @@ export class PhysicsWorld {
   constructor(private readonly ground: GroundShape) {
     this.rapier = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
     this.rapier.timestep = STEP;
+    this.solids = new SolidField(this.rapier);
   }
 
   /** Makes sure there is ground around (x, z), and drops what is far behind. */
@@ -48,6 +50,7 @@ export class PhysicsWorld {
     if (moved > 1e-3) (this.dx = (x - this.x) / moved), (this.dz = (z - this.z) / moved);
     this.x = x;
     this.z = z;
+    this.solids.focus(x, z);
     const tx = Math.round(x / TILE);
     const tz = Math.round(z / TILE);
     if (tx === this.tx && tz === this.tz) return this.prepare(x / TILE + this.dx, z / TILE + this.dz);
@@ -108,27 +111,14 @@ export class PhysicsWorld {
     return this.rapier.createCollider(
       RAPIER.ColliderDesc.heightfield(CELLS, CELLS, heights, { x: TILE, y: 1, z: TILE })
         .setTranslation((i + 0.5) * TILE, 0, (j + 0.5) * TILE)
-        .setFriction(0.6),
+        .setFriction(0.6)
+        .setCollisionGroups(LAYERS.ground),
     );
   }
 
   /** Adds a solid thing; call the returned function to take it away. */
   addSolid(s: Solid): () => void {
-    const desc =
-      s.kind === 'box'
-        ? RAPIER.ColliderDesc.cuboid(...s.half)
-        : s.kind === 'hull'
-          ? RAPIER.ColliderDesc.convexHull(s.points)
-          : RAPIER.ColliderDesc.trimesh(s.points, s.index);
-    if (!desc) return () => {};
-    desc.setTranslation(...s.at).setFriction(0.5);
-    if (s.kind !== 'mesh' && s.turn) desc.setRotation({ x: s.turn[0], y: s.turn[1], z: s.turn[2], w: s.turn[3] });
-    const c = this.rapier.createCollider(desc);
-    let there = true;
-    return () => {
-      if (there) this.rapier.removeCollider(c, false);
-      there = false;
-    };
+    return this.solids.add(s);
   }
 
   dispose(): void {

@@ -17,13 +17,16 @@ import {
   type ShadingContext,
   type TreeKind,
 } from "./foliage";
-import { Kit, planKit, type KitKind } from "./kit";
+import { KIT_KINDS, Kit, planKit, planLandmarks, type KitKind } from "./kit";
+import { boardsIn } from "./boards";
+import { isTaken, takenBy } from "./footing";
 import { SPECS } from "../world/biomes";
 import { planFlora } from "../world/flora";
 import { PLANTS, type PlantKind, type PlantSpec } from "../world/plants";
 import type { InstancePool, PoolView } from "./instance-pool";
 import type { Models } from "./models";
-import { blueprintSolids } from "../world/blueprint";
+import { blueprintSolids, footOf, topOf, type Blueprint } from "../world/blueprint";
+import { KIT_SOLIDS, TREE_SOLIDS } from "../world/solids";
 import type { Solid } from "../physics/physics-world";
 import { hash2, type World } from "./terrain";
 
@@ -51,7 +54,12 @@ const LEAVES_PER_TREE = Math.max(
   ...TREE_KINDS.map((k) => FOLIO_TREES[k].leaves.length),
 );
 
+/** A loose thing lower than this over the ground stops nothing: the wheels roll over it. */
+const LOW = 0.45;
+
 type Owned = [{ release(slot: number): void }, number];
+
+const isKit = (k: KitKind): k is (typeof KIT_KINDS)[number] => (KIT_KINDS as readonly string[]).includes(k);
 
 export class Props {
   readonly foliage: FolioFoliage;
@@ -122,6 +130,7 @@ export class Props {
   /** One of his trees: trunk plus its leaf balls, turned by `yaw` and scaled by `scale`. */
   private tree(
     owned: Owned[],
+    solids: (() => void)[],
     kind: TreeKind,
     x: number,
     z: number,
@@ -141,6 +150,7 @@ export class Props {
     }
     const s = this.slot(owned, f.trunks[kind]);
     f.trunks[kind].set(s, x, y, z, scale, yaw, y);
+    this.block(solids, TREE_SOLIDS[kind], x, y, z, yaw, scale);
     const c = Math.cos(yaw);
     const sn = Math.sin(yaw);
     let i = 0;
@@ -168,6 +178,13 @@ export class Props {
     const d = this.opts.density;
     const x0 = c.cx * CHUNK_SIZE;
     const z0 = c.cz * CHUNK_SIZE;
+    // Nothing grows through what is built here.
+    const built = planKit(w, c.cx, c.cz, CHUNK_SIZE, d);
+    const taken = [
+      ...takenBy(built),
+      ...takenBy(planLandmarks(w, c.cx, c.cz, CHUNK_SIZE)),
+      ...boardsIn(w, z0 - 8, z0 + CHUNK_SIZE + 8),
+    ];
     for (let j = 0; j < cells; j++) {
       for (let i = 0; i < cells; i++) {
         const gx = c.cx * cells + i;
@@ -182,7 +199,7 @@ export class Props {
           let r = h(33);
           for (const [kind, chance] of biome.plants) {
             if (r < chance * d) {
-              if (w.canGrow(x, z) && w.normalY(x, z, 1.5) > 0.8)
+              if (w.canGrow(x, z) && !isTaken(taken, x, z, 1) && w.normalY(x, z, 1.5) > 0.8)
                 this.plant(owned, solids, kind, x, z, 0.75 + 0.7 * h(34), h(35) * 6.283);
               break;
             }
@@ -193,7 +210,7 @@ export class Props {
         {
           const x = x0 + (i + 0.15 + 0.7 * h(1)) * cell;
           const z = z0 + (j + 0.15 + 0.7 * h(2)) * cell;
-          if (w.canGrow(x, z)) {
+          if (w.canGrow(x, z) && !isTaken(taken, x, z, 0.5)) {
             const fo = w.forest(x, z);
             const ny = w.normalY(x, z, 1.5);
             const p = fo > 0.52 ? 0.45 + (fo - 0.52) * 1.6 : 0.04;
@@ -201,7 +218,7 @@ export class Props {
               const r = h(4);
               const kind: TreeKind =
                 r < 0.4 ? "oak" : r < 0.75 ? "birch" : "cherry";
-              this.tree(owned, kind, x, z, 0.8 + 0.35 * h(5), h(6) * 6.283);
+              this.tree(owned, solids, kind, x, z, 0.8 + 0.35 * h(5), h(6) * 6.283);
             }
           }
         }
@@ -211,6 +228,7 @@ export class Props {
           const z = z0 + (j + h(9)) * cell;
           if (
             w.canGrow(x, z) &&
+            !isTaken(taken, x, z, 0.5) &&
             h(10) < (0.2 + w.forest(x, z) * 0.25) * g &&
             w.normalY(x, z) > 0.78
           ) {
@@ -235,15 +253,14 @@ export class Props {
           const z = z0 + (j + h(15)) * cell;
           const ny = w.normalY(x, z, 1.5);
           const p = ny < 0.86 ? 0.45 : 0.09;
-          if (
-            Math.abs(w.roadDistance(x, z)) > 4.2 &&
-            !w.caveAt(x, z) &&
-            h(16) < p * d
-          ) {
+          if (h(16) < p * d) {
             const big = h(17) > 0.85;
             const scale = big ? 1.6 + 1.4 * h(18) : 0.35 + 0.8 * h(18);
-            const kind = biome.rocks[Math.floor(h(21) * biome.rocks.length)]!;
-            this.plant(owned, solids, kind, x, z, scale, h(19) * 6.283, 0.15);
+            // No part of it on the road, in a lake, or inside what is built.
+            if (Math.abs(w.roadDistance(x, z)) > 4.2 + scale && w.canGrow(x, z) && !isTaken(taken, x, z, scale)) {
+              const kind = biome.rocks[Math.floor(h(21) * biome.rocks.length)]!;
+              this.plant(owned, solids, kind, x, z, scale, h(19) * 6.283);
+            }
           }
         }
         // Flowers: his clusters of 3 to 10 within 1.5 m, on open grass.
@@ -280,9 +297,9 @@ export class Props {
         }
       }
     }
-    for (const p of planFlora(w, c.cx, c.cz, CHUNK_SIZE, d)) this.plant(owned, solids, p.kind, p.x, p.z, p.scale, p.yaw);
+    for (const p of planFlora(w, c.cx, c.cz, CHUNK_SIZE, d)) if (!isTaken(taken, p.x, p.z, 0)) this.plant(owned, solids, p.kind, p.x, p.z, p.scale, p.yaw);
     // The kit: landmarks, things along the road, small things on the grass.
-    for (const p of planKit(w, c.cx, c.cz, CHUNK_SIZE, d)) {
+    for (const p of built) {
       if (p.kind in PLANTS) {
         this.plant(owned, solids, p.kind as PlantKind, p.x, p.z, p.scale, p.yaw, p.sink);
         continue;
@@ -292,21 +309,35 @@ export class Props {
       if (s < 0) continue;
       const y = w.height(p.x, p.z);
       pool.set(s, p.x, y - p.sink * p.scale, p.z, p.scale, p.yaw, y);
+      const solid = isKit(p.kind) ? KIT_SOLIDS[p.kind] : null;
+      if (solid) this.block(solids, solid, p.x, y - p.sink * p.scale, p.z, p.yaw, p.scale);
     }
     this.owned.set(c.key, owned);
     this.solids.set(c.key, solids);
     c.propsPlaced = true;
   }
 
-  private plant(owned: Owned[], solids: (() => void)[], kind: PlantKind, x: number, z: number, scale: number, yaw: number, sink = 0): void {
+  private plant(owned: Owned[], solids: (() => void)[], kind: PlantKind, x: number, z: number, scale: number, yaw: number, sink?: number): void {
     const pool = this.kit.pools[kind];
     const s = this.slot(owned, pool);
     if (s < 0) return;
+    const { solid, solidFrom = 0, size = 1, sink: deep = 0 }: PlantSpec = PLANTS[kind];
     const y = this.world.height(x, z);
-    pool.set(s, x, y - sink * scale, z, scale, yaw, y);
-    const { solid, size = 1 }: PlantSpec = PLANTS[kind];
-    if (solid && this.opts.addSolid)
-      for (const part of blueprintSolids(solid, [x, y, z], yaw, scale * size)) solids.push(this.opts.addSolid(part));
+    let foot = y - (sink ?? deep * size) * scale;
+    if (solid && sink === undefined) {
+      // On a slope its lower side would hang in the air.
+      const up = this.world.normalY(x, z);
+      foot -= Math.min(footOf(solid) * Math.sqrt(1 / (up * up) - 1), 0.5) * size * scale;
+    }
+    pool.set(s, x, foot, z, scale, yaw, y);
+    if (!solid || !this.opts.models || scale < solidFrom) return;
+    const tall = solid.filter((p) => !("piece" in p) && foot + topOf(p) * size * scale > y + LOW);
+    this.block(solids, tall, x, foot, z, yaw, scale * size);
+  }
+
+  private block(solids: (() => void)[], parts: Blueprint, x: number, y: number, z: number, yaw: number, scale: number): void {
+    const { addSolid } = this.opts;
+    if (addSolid) for (const part of blueprintSolids(parts, [x, y, z], yaw, scale)) solids.push(addSolid(part));
   }
 
   /** Gives a dropped chunk's slots back. */

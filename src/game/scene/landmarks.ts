@@ -23,7 +23,9 @@ import {
 import { float, positionLocal, uniform, vec3 } from "three/tsl";
 import type { Chunk } from "./chunks";
 import { CHUNK_SIZE } from "./chunks";
-import { LANTERN_Y, SPEEDCAM_LENS, planLandmarks, type Kit } from "./kit";
+import { LANTERN_Y, SPEEDCAM_LENS, planLandmarks, type Kit, type LandmarkKind } from "./kit";
+import { blueprintSolids } from "../world/blueprint";
+import { KIT_SOLIDS } from "../world/solids";
 import { SPEED_LIMIT_KMH, kmh, rampIndex, rampSolid } from "./road";
 import type { World } from "./terrain";
 import type { Solid } from "../physics/physics-world";
@@ -139,6 +141,8 @@ export class Landmarks {
       pool.set(s, p.x, y - p.sink * p.scale, p.z, p.scale, p.yaw, y);
       own.slots.push([pool, s]);
       this.built++;
+      const solid = KIT_SOLIDS[p.kind as LandmarkKind];
+      if (solid) own.solids.push(...blueprintSolids(solid, [p.x, y - p.sink * p.scale, p.z], p.yaw, p.scale).map(this.addSolid));
       if (p.kind === "lighthouse")
         own.lighthouses.push(
           new Vector3(p.x, y - p.sink + LANTERN_Y * p.scale, p.z),
