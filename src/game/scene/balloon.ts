@@ -26,8 +26,8 @@ function balloonGeometry(): BufferGeometry {
   const colours = [0xff6f59, 0xfff1d6, 0xffc145, 0xfff1d6];
   const line = BAG.map(([r, y]) => new Vector2(r, y));
   for (let i = 0; i < gores; i++)
-    b.add(new LatheGeometry(line, 2, (i / gores) * Math.PI * 2, (Math.PI * 2) / gores), at(0, 0, 0), linear(colours[i % 4]!));
-  b.add(new CylinderGeometry(6.52, 6.52, 0.9, 40, 1, true), at(0, 10, 0), linear(0x5b3a78));
+    b.add(new LatheGeometry(line, 2, (i / gores) * Math.PI * 2, (Math.PI * 2) / gores), at(0, 0, 0), linear(colours[i % 4]!), { round: true });
+  b.add(new CylinderGeometry(6.52, 6.52, 0.9, 40, 1, true), at(0, 10, 0), linear(0x5b3a78), { round: true });
   const rope = linear(0x7a5238);
   for (const x of [-1, 1]) for (const z of [-1, 1]) b.add(new CylinderGeometry(0.05, 0.05, 2.6, 5), at(x * 0.95, -1.1, z * 0.95, z * -0.1, 0, x * 0.1), rope);
   b.add(new BoxGeometry(2, 1.4, 2), at(0, -3, 0), linear(0xc98d4f), { top: linear(0x6e4a2f) });

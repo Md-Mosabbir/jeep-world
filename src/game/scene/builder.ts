@@ -10,11 +10,13 @@ interface PartOpts {
   spin?: number;
   /** A number per part (e.g. which flower head), for a colour picked in the shader. 0 = keep its colour. */
   tag?: number;
+  /** Shaded as a smooth curve, by the shape's own normals, not facet by facet. */
+  round?: boolean;
 }
 
 /**
  * Collects triangles from three's primitives, each placed by a matrix and
- * painted one colour, into one non-indexed geometry with flat normals.
+ * painted one colour, into one non-indexed geometry: flat normals, or smooth for round parts.
  */
 export class Builder {
   private pos: number[] = [];
@@ -22,6 +24,7 @@ export class Builder {
   private glow: number[] = [];
   private spin: number[] = [];
   private tag: number[] = [];
+  private normal: number[] = [];
   private readonly a = new Vector3();
   private readonly b = new Vector3();
   private readonly c = new Vector3();
@@ -32,6 +35,7 @@ export class Builder {
     const geo = g.index ? g.toNonIndexed() : g;
     geo.applyMatrix4(m);
     const p = geo.getAttribute("position");
+    const curve = o.round ? geo.getAttribute("normal") : null;
     const own = colour ? null : geo.getAttribute("color");
     for (let i = 0; i < p.count; i += 3) {
       this.a.fromBufferAttribute(p, i);
@@ -44,6 +48,8 @@ export class Builder {
       const rgb = o.top && Math.abs(this.n.y) > 0.7 ? o.top : colour;
       for (const [k, v] of [this.a, this.b, this.c].entries()) {
         this.pos.push(v.x, v.y, v.z);
+        if (curve) this.normal.push(curve.getX(i + k), curve.getY(i + k), curve.getZ(i + k));
+        else this.normal.push(this.n.x, this.n.y, this.n.z);
         if (rgb) this.col.push(rgb[0], rgb[1], rgb[2]);
         else this.col.push(own!.getX(i + k), own!.getY(i + k), own!.getZ(i + k));
         this.glow.push(o.glow ?? 0);
@@ -100,7 +106,7 @@ export class Builder {
     g.setAttribute("glow", new BufferAttribute(new Float32Array(this.glow), 1));
     g.setAttribute("spin", new BufferAttribute(new Float32Array(this.spin), 1));
     g.setAttribute("tag", new BufferAttribute(new Float32Array(this.tag), 1));
-    g.computeVertexNormals();
+    g.setAttribute("normal", new BufferAttribute(new Float32Array(this.normal), 3));
     g.computeBoundingSphere();
     return g;
   }

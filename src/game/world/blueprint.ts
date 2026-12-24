@@ -72,6 +72,7 @@ export function blueprintGeometry(parts: Blueprint, town: Town | null = null): B
     b.add(g, at(...p.at, ...(p.turn ?? [0, 0, 0])), linear(p.colour), {
       ...(p.top === undefined ? {} : { top: linear(p.top) }),
       glow: p.glow ?? 0,
+      round: 'ball' in p || ('drum' in p && p.drum.sides >= 10),
     });
   }
   return b.build(true);
