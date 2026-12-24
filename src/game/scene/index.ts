@@ -50,7 +50,7 @@ import {
   uniform,
   vec3,
 } from "three/tsl";
-import { ChunkField, CHUNK_SIZE, type Chunk } from "./chunks";
+import { ChunkField, CHUNK_SIZE, NEAR_SEGMENTS, type Chunk } from "./chunks";
 import { createBloom } from "./bloom";
 import { createComposite } from "./composite";
 import { createLoad } from "./load";
@@ -531,6 +531,7 @@ export async function createDemo(
     terrainMat,
     quality.radius,
     quality.segments,
+    NEAR_SEGMENTS,
   );
 
   // Mountains far away, in tiles that get coarser with distance.
@@ -594,6 +595,10 @@ export async function createDemo(
     center: grassCenter,
     tracks: (xz) => tracks.node(xz),
   });
+  field.onSwap = (c) => {
+    snowCover.born(c, c.snow);
+    grass.restand(c.cx * CHUNK_SIZE, c.cz * CHUNK_SIZE, CHUNK_SIZE);
+  };
   const dust = new Dust(scene as unknown as Group);
   const fireflies = new Fireflies(
     world,
