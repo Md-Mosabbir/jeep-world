@@ -238,6 +238,7 @@ export class Props {
           if (
             Math.abs(w.roadDistance(x, z)) > 4.2 &&
             !w.caveAt(x, z) &&
+            !w.inCastle(x, z, 78) &&
             h(16) < p * d
           ) {
             const big = h(17) > 0.85;
