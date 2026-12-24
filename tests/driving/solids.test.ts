@@ -82,6 +82,23 @@ describe('how a hit feels', () => {
     expect(r.rise).toBeLessThan(0.1);
   });
 
+  it('never gets its wheels up on a fence', () => {
+    const row: Blueprint = Array.from({ length: 20 }, (_, i) => ({ at: [0, 0.35, (i - 10) * 2.5], colour: 0, box: [0.16, 1.5, 2.66] }));
+    const v = new Vehicle(flat);
+    v.placeOnRoad(0);
+    for (const s of blueprintSolids(row, [0.84, 0, v.z], 0)) v.physics.addSolid(s);
+    // Set down right over it: the wheels find the ground, not the rail.
+    v.lift(0.8);
+    let onTop = 0;
+    for (let i = 0; i < 300; i++) {
+      v.update(1 / 60, { throttle: 1, steer: 0 });
+      if (v.y > 1.6 && v.contact.some(Boolean)) onTop++;
+    }
+    expect(onTop).toBe(0);
+    expect(v.upright).toBeGreaterThan(0.95);
+    v.dispose();
+  });
+
   it('rolls over logs and stumps', () => {
     for (const kind of ['log', 'stump'] as const)
       for (const speed of [4, 10, 24]) {

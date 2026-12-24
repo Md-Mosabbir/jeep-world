@@ -298,7 +298,7 @@ export class Vehicle {
       this.wheels.setWheelSuspensionRestLength(i, SUSPENSION_REST + PRELOAD + l);
       this.wheels.setWheelSuspensionRelaxation(i, this.dance.pushing(i) ? RELAX_DANCING : RELAX);
     });
-    this.wheels.updateVehicle(dt);
+    this.wheels.updateVehicle(dt, undefined, LAYERS.wheels);
     let down = 0;
     for (let i = 0; i < WHEELS.length; i++) {
       this.contact[i] = this.wheels.wheelIsInContact(i);
@@ -328,7 +328,7 @@ export class Vehicle {
     if (down > 0) this.drive(input, up, down, dt);
     else this.fly(input, side, up, nose, touching, dt);
     this.jump(input, up, down > 0 || touching);
-    this.selfRight(up, down > 0, touching, dt);
+    this.selfRight(up, down, touching, input.throttle, dt);
 
     const before = { lift: this.body.linvel().y, spin: this.spin };
     this.physics.rapier.step();
@@ -450,10 +450,13 @@ export class Vehicle {
     else this.body.setLinvel(xyz(add(v3(this.body.linvel()), up, JUMP_SPEED)), true);
   }
 
-  /** Stuck on its side or roof: after a moment it hops and turns itself over. */
-  private selfRight(up: V3, wheelsDown: boolean, touching: boolean, dt: number): void {
-    this.lying = touching && (up[1] < 0.4 || !wheelsDown) ? this.lying + dt : 0;
-    if (this.lying > FLIP_DELAY) this.flip(up);
+  /** Stuck on its side or roof, or hung up on a fence: after a moment it hops and turns itself over. */
+  private selfRight(up: V3, wheelsDown: number, touching: boolean, throttle: number, dt: number): void {
+    const hungUp = wheelsDown < 3 && throttle !== 0 && length(this.velocity) < 1;
+    // Rocking to and fro lifts it off for a step or two, so that only counts down.
+    if (touching && (up[1] < 0.4 || !wheelsDown || hungUp)) this.lying += dt;
+    else this.lying = Math.max(0, this.lying - (wheelsDown > 2 && up[1] > 0.4 ? FLIP_DELAY : dt));
+    if (this.lying > FLIP_DELAY) this.flip(up, throttle < 0 ? -1 : 1);
     if (this.righting <= 0) return;
     this.righting -= dt;
     let axis = cross(up, UP);
@@ -464,10 +467,10 @@ export class Vehicle {
     if (up[1] > 0.95) this.righting = 0;
   }
 
-  private flip(up: V3): void {
+  private flip(up: V3, way = 1): void {
     const v = v3(this.body.linvel());
     // Upright but hung up on something: hop forward off it, or it would land there again.
-    const off = up[1] < 0.4 ? 0 : 3;
+    const off = up[1] < 0.4 ? 0 : 3 * way;
     this.body.setLinvel({ x: v[0] * 0.3 + Math.sin(this.heading) * off, y: Math.max(v[1], 0) + FLIP_KICK, z: v[2] * 0.3 + Math.cos(this.heading) * off }, true);
     this.lying = 0;
     this.righting = 1.4;
