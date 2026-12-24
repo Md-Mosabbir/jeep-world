@@ -4,6 +4,7 @@
  */
 import type { Paint } from '../scene/town';
 import type { Blueprint } from './blueprint';
+import { baleStack, barn, grainBin, silo, washing } from './farmyard';
 import { DEEP, RED, SOUTH, STONE, STONE_DARK, WOOD, YELLOW, SAND_DARK, block, hide, house, post, ramp } from './masonry';
 
 /** [paint, floors, cells long]. No two of a village's houses are alike. */
@@ -79,7 +80,11 @@ const OTHERS = {
     at: [x!, y!, 0] as [number, number, number], turn: [Math.PI / 2, 0, 0] as [number, number, number], colour: 0x8a5f3e, top: 0xe3c48f,
     drum: { bottom: 0.33, top: 0.33, height: 2.2, sides: 8 },
   })),
-  hayBales: [block(-0.7, 0.45, 0, 1.3, 0.9, 0.9, 0xe0b552), block(0.75, 0.45, 0.1, 1.3, 0.9, 0.9, 0xe8c266, { turn: [0, 0.2, 0] }), block(0, 1.3, 0, 1.3, 0.8, 0.9, 0xe0b552, { turn: [0, -0.15, 0] })],
+  hayBales: baleStack,
+  barn,
+  silo,
+  grainBin,
+  washing,
   kickerYellow: kicker(YELLOW),
   kickerRed: kicker(RED),
   quarterYellow: quarter(YELLOW),

@@ -281,7 +281,7 @@ export interface DefaultMaterialParams {
   /** Ours: 0..1, how much of the base colour shines through unlit (lamps, embers, signs at night). */
   glowNode?: Node<"float">;
   /** How bright a glowing face is, whatever its colour (default 1.5). Above 1 the bloom picks it up. */
-  glowGain?: number;
+  glowGain?: number | Node<"float">;
   /** Ours: a last layer over the lit colour, before the fog (water on the jeep and in the ruts). */
   finish?: (lit: Node<"vec3">, normal: Node<"vec3">) => Node<"vec3">;
 }

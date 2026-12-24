@@ -64,6 +64,10 @@ import {
   rampZ,
 } from "./road";
 
+import { Matrix4, Quaternion, Vector3 } from "three/webgpu";
+import { baleGeometry } from "./bale";
+import { MOWN_EVERY } from "./terrain";
+
 export { Builder, at };
 
 type RGB = readonly [number, number, number];
@@ -91,8 +95,6 @@ const WOOD_CUT = C(0xe3c48f);
 const MOSS = C(0x8f9d45);
 const STONE = C(0xb3a898);
 const STONE_DARK = C(0x9a9184);
-const HAY = C(0xe0b552);
-const HAY_END = C(0xf2d585);
 const TENT = C(0xe8743f);
 const TENT_DOOR = C(0x8c3d22);
 const EMBER = C(0xff9a3c);
@@ -190,21 +192,6 @@ export function stumpGeometry(): BufferGeometry {
       WOOD_DARK,
     );
   }
-  return b.build();
-}
-
-/** Round hay bales, one lying and one standing. */
-export function hayGeometry(): BufferGeometry {
-  const b = new Builder();
-  b.add(
-    new CylinderGeometry(0.75, 0.75, 1.4, 22),
-    at(0, 0.68, 0, Math.PI / 2, 0.3, 0),
-    HAY,
-    { top: HAY_END },
-  );
-  b.add(new CylinderGeometry(0.72, 0.72, 1.35, 22), at(1.9, 0.6, 0.6), HAY, {
-    top: HAY_END,
-  });
   return b.build();
 }
 
@@ -337,6 +324,10 @@ export function stonesGeometry(): BufferGeometry {
   return b.build();
 }
 
+/** Bales lie this far apart along a cut strip (m), and this many strips out from the road have them. */
+const BALE_STEP = 11;
+const BALE_ROWS = 6;
+
 /** The hub of the windmill's sails in its own space (sails turn about local z there). */
 export const WINDMILL_HUB = [0, 6.1, 1.75] as const;
 
@@ -386,6 +377,58 @@ export function windmillGeometry(): BufferGeometry {
     );
   }
   return b.build();
+}
+
+/** The hub of the wind pump's wheel. */
+export const PUMP_HUB = [0, 9.6, 0.5] as const;
+
+/**
+ * A farm's wind pump: a steel tower, a wheel of many sails and a red tail, and
+ * the trough it fills. After Too Close (MIT-0, src/views/land/farm.ts), with
+ * fatter legs and sails.
+ */
+export function windPumpGeometry(): BufferGeometry {
+  const b = new Builder();
+  const steel = C(0x7f8ea0);
+  const pale = C(0xdfe8ee);
+  const red = C(0xd8352a);
+  const [hx, hy, hz] = PUMP_HUB;
+  const wide = (y: number) => 1.2 - (y / hy) * 1;
+  /** A bar between two points. */
+  const bar = (p: readonly [number, number, number], q: readonly [number, number, number], r: number, colour: RGB) => {
+    const d = new Vector3(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+    const long = d.length();
+    const m = new Matrix4().makeRotationFromQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), d.normalize()));
+    m.setPosition((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2);
+    b.add(new CylinderGeometry(r, r, long, 8), m, colour);
+  };
+  const corners = [[1, 1], [1, -1], [-1, -1], [-1, 1]] as const;
+  const levels = [0, 3.4, 6.5, hy - 0.2];
+  corners.forEach(([sx, sz], i) => {
+    const [nx, nz] = corners[(i + 1) % 4]!;
+    bar([sx * wide(-0.5), -0.5, sz * wide(-0.5)], [sx * wide(hy - 0.2), hy - 0.2, sz * wide(hy - 0.2)], 0.1, steel);
+    for (let k = 0; k < 3; k++) {
+      const [lo, hi] = [levels[k]!, levels[k + 1]!];
+      if (k < 2) bar([sx * wide(hi), hi, sz * wide(hi)], [nx * wide(hi), hi, nz * wide(hi)], 0.06, steel);
+      if (k < 2) bar([sx * wide(lo), lo, sz * wide(lo)], [nx * wide(hi), hi, nz * wide(hi)], 0.045, steel);
+    }
+  });
+  b.add(new CylinderGeometry(0.24, 0.24, 1.5, 12), at(hx, hy, hz - 0.65, Math.PI / 2), steel);
+  b.add(new CylinderGeometry(0.34, 0.34, 0.3, 14), at(hx, hy, hz + 0.1, Math.PI / 2), red, { spin: 1 });
+  const sails = 12;
+  for (let i = 0; i < sails; i++) {
+    const a = (i / sails) * Math.PI * 2;
+    // Each sail is a flat paddle, a little turned to the wind.
+    const m = at(hx, hy, hz + 0.1, 0, 0, a).multiply(at(0, 1.12, 0, 0, 0.42, 0));
+    b.add(new BoxGeometry(0.52, 1.35, 0.07), m, i % 3 ? pale : red, { spin: 1 });
+  }
+  // The tail that keeps it to the wind.
+  bar([0, hy, hz - 1.2], [0, hy, hz - 2.4], 0.06, steel);
+  b.add(new BoxGeometry(0.1, 1.05, 1.3), at(0, hy + 0.1, hz - 2.8), red);
+  // The trough.
+  b.add(new CylinderGeometry(1.05, 1.05, 1.1, 18), at(2.3, 0.15, 0.5), pale);
+  b.add(new CylinderGeometry(0.92, 0.92, 0.04, 18), at(2.3, 0.71, 0.5), C(0x3fa9c9));
+  return b.build(true);
 }
 
 /** A park bench (his Benches): slatted seat and back on dark iron legs. */
@@ -823,6 +866,7 @@ export const KIT_KINDS = [
   "lamp",
   "stones",
   "windmill",
+  "windPump",
   "bench",
   "bricks",
   "crates",
@@ -896,7 +940,7 @@ const KINDS: Record<KitKind, KindSpec> = {
   fence: { geometry: fenceGeometry, perChunk: 26, shadows: true },
   log: { geometry: logGeometry, perChunk: 4, shadows: true },
   stump: { geometry: stumpGeometry, perChunk: 4, shadows: true },
-  hay: { geometry: hayGeometry, perChunk: 6, shadows: true },
+  hay: { geometry: baleGeometry, perChunk: 16, shadows: true },
   camp: {
     geometry: campGeometry,
     perChunk: 0.4,
@@ -916,6 +960,7 @@ const KINDS: Record<KitKind, KindSpec> = {
     spins: { hub: WINDMILL_HUB, rate: -0.6 },
     shadows: true,
   },
+  windPump: { geometry: windPumpGeometry, perChunk: 0.4, spins: { hub: PUMP_HUB, rate: -1.6 }, shadows: true },
   bench: { geometry: benchGeometry, perChunk: 0.4, shadows: true },
   bricks: { geometry: bricksGeometry, perChunk: 0.4, shadows: true },
   crates: { geometry: cratesGeometry, perChunk: 0.4, shadows: true },
@@ -1298,6 +1343,25 @@ function planEverything(
     }
   }
 
+  {
+    // A wind pump by itself out in a hayfield.
+    const z = z0 + 8 + h(51) * (size - 16);
+    const side = h(54) < 0.5 ? -1 : 1;
+    const x = world.roadX(z) + side * (18 + 20 * h(55));
+    if (h(52) < 0.9 && inside(x, z) && hayland(x, z) && dry(x, z) && world.normalY(x, z, 3) > 0.88)
+      out.push({ kind: "windPump", x, z, sink: 0.2, scale: 0.9 + 0.2 * h(56), yaw: (side > 0 ? -Math.PI / 2 : Math.PI / 2) + (h(53) - 0.5) * 0.8 });
+  }
+  // Baled in rows where hay is made, down the middle of each cut strip.
+  for (let n = Math.ceil(z0 / BALE_STEP) - 1; n * BALE_STEP < z0 + size; n++)
+    for (let row = -BALE_ROWS; row <= BALE_ROWS; row++) {
+      const q = (k: number) => hash2(n, row, world.seed + 6120 + k);
+      const z = (n + 0.5 * (row & 1) + 0.25 * q(1)) * BALE_STEP;
+      const slope = world.roadSlope(z);
+      const x = world.roadX(z) + row * MOWN_EVERY * Math.sqrt(1 + slope * slope);
+      if (!row || !inside(x, z) || !hayland(x, z) || !dry(x, z) || world.mown(x, z) < 0.35 || q(2) > 0.95 * Math.sqrt(density) || world.normalY(x, z, 1.5) < 0.9) continue;
+      out.push({ kind: "hay", x, z, sink: 0.03, scale: 0.95 + 0.15 * q(3), yaw: Math.atan(slope) + (q(4) - 0.5) * 0.5 });
+    }
+
   // Along the road: fence runs and lamps, on whichever chunk holds the spot.
   for (
     let z = Math.ceil(z0 / FENCE_STEP) * FENCE_STEP;
@@ -1382,8 +1446,7 @@ function planEverything(
         (ground === "grass" || ground === "dry") &&
         ny > 0.95 &&
         roadOff(x, z) > 9 &&
-        // Baled by the dozen where hay is made, and only where it is cut.
-        (hayland(x, z) ? r(14) < 0.45 * density * world.mown(x, z) : fo < 0.3 && r(14) < 0.035 * density)
+        !hayland(x, z) && fo < 0.3 && r(14) < 0.035 * density
       ) {
         out.push({
           kind: "hay",

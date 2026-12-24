@@ -178,3 +178,17 @@ Source: https://github.com/ZealanL/RocketSim (MIT). No code is copied. The
 double jump and flips (`src/game/abilities/dodge.ts`) and the extra push a car
 gives a football (`kick` in `src/game/physics/toys.ts`) follow its description
 of how Rocket League works, with numbers changed to suit the jeep.
+
+## Too Close
+
+Source: https://github.com/spawnite/arcade/tree/main/too-close (code under MIT
+No Attribution, which asks for no credit; given anyway). No model, texture or
+sound of it is used. The outlines of the barn, silos, grain bin, wind pump,
+bales and power poles (`src/game/world/farmyard.ts`, `src/game/scene/bale.ts`,
+`src/game/scene/power-line.ts`, `windPumpGeometry` in `src/game/scene/kit.ts`),
+the jeep's lacquer (`jeepCoat` in `src/game/scene/wet.ts`) and the soft shadow
+under it (`src/game/scene/contact-shadow.ts`) follow its code, rebuilt in our
+own shapes and flat colours.
+
+The moving, hard-cut noise on the lakes follows Roystan Ross's toon water
+(https://github.com/IronWarrior/ToonWaterShader, Unlicense).

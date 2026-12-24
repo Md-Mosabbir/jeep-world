@@ -125,22 +125,29 @@ export const stuntLayout: Layout = rand => {
   return out;
 };
 
-/** A farm: a barn and a cottage beside the mill, a yard full of bales, and the way in left open. */
+/**
+ * A farm: the barn with its silos on one side, the farmhouse across the yard,
+ * the mill behind (structures.ts), bales stacked by the barn, and the way in
+ * left open. Everything stands within 0.8 of the radius, where the ground is level.
+ */
 export const farmLayout =
   (houses: readonly PieceKind[]): Layout =>
   rand => {
     const side = rand(0) < 0.5 ? -1 : 1;
     const lean = (k: number) => (rand(k) - 0.5) * 0.3;
     const out: Placed[] = [
-      { kind: houses[0]!, x: side * 12, z: 1, yaw: -side * (Math.PI / 2) + lean(1), scale: 1.25 },
-      { kind: houses[1 + Math.floor(rand(2) * (houses.length - 1))]!, x: -side * 12, z: -3, yaw: side * (Math.PI / 2) + lean(3), scale: 0.95 },
-      { kind: rand(4) < 0.5 ? 'cartHigh' : 'cart', x: side * 5, z: 6, yaw: rand(5) * TAU, scale: 1 },
-      { kind: 'well', x: -side * 5.5, z: 3, yaw: 0, scale: 1 },
-      { kind: 'woodpile', x: -side * 14, z: 6, yaw: lean(6), scale: 1 },
+      { kind: 'barn', x: side * 14, z: -2, yaw: -side * (Math.PI / 2), scale: 1 },
+      { kind: 'silo', x: side * 9.5, z: -12.5, yaw: lean(1), scale: 1 },
+      { kind: 'silo', x: side * 14, z: -13.5, yaw: lean(2), scale: 0.84 },
+      { kind: houses[Math.floor(rand(3) * houses.length)]!, x: -side * 15, z: -3, yaw: side * (Math.PI / 2) + lean(4), scale: 1 },
+      { kind: rand(5) < 0.5 ? 'cartHigh' : 'cart', x: side * 5, z: 8, yaw: rand(6) * TAU, scale: 1 },
+      { kind: 'well', x: -side * 7, z: 5, yaw: 0, scale: 1 },
+      { kind: 'woodpile', x: -side * 15, z: 8.5, yaw: lean(7), scale: 1 },
+      { kind: 'washing', x: -side * 11.5, z: -13, yaw: -side * 0.5 + lean(8), scale: 1 },
     ];
-    for (let i = 0; i < 7; i++) {
-      const a = side * (0.35 + i * 0.2) + lean(7 + i);
-      out.push({ kind: 'hayBales', x: Math.sin(a) * 16.5, z: Math.cos(a) * 16.5, yaw: a + lean(20 + i), scale: 0.95 + 0.4 * rand(30 + i) });
-    }
+    if (rand(9) < 0.6) out.push({ kind: 'grainBin', x: side * 16, z: 9, yaw: -side * (Math.PI / 2), scale: 1 });
+    // One tidy row of stacks.
+    const n = 2 + Math.floor(rand(10) * 2);
+    for (let i = 0; i < n; i++) out.push({ kind: 'hayBales', x: side * (6.5 + i * 1.5), z: 15.5, yaw: 0, scale: 1 });
     return out;
   };

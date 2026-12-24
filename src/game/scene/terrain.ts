@@ -133,6 +133,9 @@ export const LAKE_CELL = 240;
 /** The basin blends back into the hills by this many radii from the centre. */
 const LAKE_REACH = 1.8;
 
+/** Hay is cut in strips this far apart, counted from the road (m). */
+export const MOWN_EVERY = 15;
+
 /**
  * One seeded world. Everything is a pure function of the seed and (x, z),
  * so chunks built in any order, at any time, line up exactly.
@@ -457,7 +460,7 @@ export class World {
   mown(x: number, z: number): number {
     if (this.sites.structuresNear(x, z, 45).some(s => s.kind === 'farm' && Math.hypot(x - s.x, z - s.z) < s.radius)) return 1;
     const field = smooth(-0.05, 0.1, this.n3.noise(x / 85 + 13, z / 85));
-    const strip = Math.abs((((this.roadDistance(x, z) / 15) % 1) + 1) % 1 - 0.5) * 2;
+    const strip = Math.abs((((this.roadDistance(x, z) / MOWN_EVERY) % 1) + 1) % 1 - 0.5) * 2;
     return field * smooth(0.42, 0.58, strip);
   }
 

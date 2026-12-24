@@ -49,9 +49,9 @@ export const MD_WHEEL = { r: 0.31, width: 0.22 };
 export const WHEEL_SCALE = { radial: WHEEL.r / MD_WHEEL.r, width: 1.15 };
 
 /** The paint runs from the bottom colour to the top one, as his cars do. */
-const PAINT = "#c8452f";
+const PAINT = "#d63a24";
 /** The bottom colour, as a share of the top one. */
-const PAINT_LOW = 0.24;
+const PAINT_LOW = 0.36;
 const TRIM = "#3b3b47";
 const METAL = "#9a949a";
 const GLASS = "#252a33";
@@ -65,6 +65,9 @@ const DARK = "#1d1d22";
 const PLATE = "#d9d6c8";
 const HOOK = "#d8432c";
 const SPRING = "#f0a23a";
+
+/** What a face is made of, one number per vertex ("coat"): how it takes the light, see wet.ts. */
+export const COAT = { plain: 0, lacquer: 1, tailLamp: -1 } as const;
 
 type Profile = [number, number][];
 /** A colour per vertex: a hex, "paint" for the gradient, or "own" to keep the piece's colours. */
@@ -82,6 +85,7 @@ class Builder {
   private readonly pos: number[] = [];
   private readonly nor: number[] = [];
   private readonly col: number[] = [];
+  private readonly coat: number[] = [];
   /** Painted vertices: index, then how far up the gradient. */
   private readonly painted: number[] = [];
 
@@ -94,8 +98,10 @@ class Builder {
     const n = g.getAttribute("normal");
     const own = fill === "own" ? g.getAttribute("color") : null;
     const solid = fill === "paint" || own ? null : linear(fill);
+    const coat = fill === "paint" || fill === GLASS ? COAT.lacquer : fill === TAILLAMP ? COAT.tailLamp : COAT.plain;
     for (let i = 0; i < p.count; i++) {
       const y = p.getY(i);
+      this.coat.push(coat);
       this.pos.push(p.getX(i), y, p.getZ(i));
       this.nor.push(n.getX(i), n.getY(i), n.getZ(i));
       if (own) this.col.push(own.getX(i), own.getY(i), own.getZ(i), own.itemSize > 3 ? own.getW(i) : glow);
@@ -116,6 +122,7 @@ class Builder {
     g.setAttribute("position", new BufferAttribute(new Float32Array(this.pos), 3));
     g.setAttribute("normal", new BufferAttribute(new Float32Array(this.nor), 3));
     g.setAttribute("color", new BufferAttribute(new Float32Array(this.col), 4));
+    g.setAttribute("coat", new BufferAttribute(new Float32Array(this.coat), 1));
     g.userData.painted = this.painted;
     paintBody(g, PAINT);
     g.computeBoundingSphere();

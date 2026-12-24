@@ -72,10 +72,15 @@ export function createSky(cycle: DayCycle, haze: Node<'vec3'>) {
     const h = max(up, 0.035);
     const p = vec2(dir.x, dir.z).div(h).mul(0.9).add(vec2(clock.mul(0.012), clock.mul(0.004)));
     const n = mx_fractal_noise_float(vec3(p.x, p.y, clock.mul(0.01)), 5, 2.0, 0.5);
-    const cover = smoothstep(0.32, 0.62, n.mul(0.5).add(0.12)).mul(smoothstep(0.0, 0.12, up));
+    // Painted: a crisp edge, and inside it flat patches laid over each other.
+    const body = n.mul(0.5).add(0.12);
+    const cover = smoothstep(0.3, 0.345, body).mul(0.62).add(smoothstep(0.4, 0.44, body).mul(0.38)).mul(smoothstep(0.02, 0.14, up));
+    // Bright where the cloud gets thinner towards the sun.
+    const nearer = mx_fractal_noise_float(vec3(p.x.add(sun.x.mul(0.16)), p.y.add(sun.z.mul(0.16)), clock.mul(0.01)), 3, 2.0, 0.5);
+    const rim = smoothstep(0.05, 0.12, n.sub(nearer)).mul(cycle.sunDisc);
     // Clouds take the light's colour, so they turn pink at dusk and blue at night.
     const tint = mix(vec3(1, 1, 1), cycle.light.div(1.2).clamp(0, 1.2), 0.55);
-    const shade = mix(vec3(1.0, 0.98, 0.95), vec3(0.82, 0.84, 0.9), smoothstep(0.3, 0.8, n)).mul(tint);
+    const shade = mix(vec3(1.0, 0.98, 0.95), vec3(0.82, 0.84, 0.9), smoothstep(0.62, 0.68, n)).mul(tint).mul(rim.mul(0.28).add(1));
     col = mix(col, shade.add(c3(PALETTE.sun).mul(pow(s, 4).mul(0.25)).mul(cycle.sunDisc)), cover.mul(mix(0.85, 0.45, cycle.night)));
     paint.colorNode = vec4(col, 1);
   }

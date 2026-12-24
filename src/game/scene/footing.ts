@@ -10,7 +10,8 @@ import type { World } from './terrain';
 const FOOT: Partial<Record<KitKind, readonly [reach: number, uneven: number]>> = {
   log: [1.3, 0.7],
   stump: [0.5, 1],
-  hay: [2.4, 0.7],
+  hay: [1, 0.5],
+  windPump: [2.6, 1],
   camp: [3, 0.8],
   stones: [4.2, 1.4],
   windmill: [2, 1],

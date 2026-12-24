@@ -39,10 +39,8 @@ export const KIT_SOLIDS: Record<(typeof KIT_KINDS)[number], Blueprint | null> = 
   fence: [box(0, 0.35, 0, 0.16, 1.5, 2.66)],
   log: [{ at: [0, 0.22, 0], turn: [0, 0, Math.PI / 2], colour: 0, drum: { bottom: 0.3, top: 0.3, height: 2.6, sides: 8 } }],
   stump: [pole(0, 0, 0.44, -0.4, 0.55)],
-  hay: [
-    { at: [0, 0.68, 0], turn: [Math.PI / 2, 0.3, 0], colour: 0, drum: { bottom: 0.75, top: 0.75, height: 1.4, sides: 12 } },
-    pole(1.9, 0.6, 0.72, -0.4, 1.27),
-  ],
+  hay: [{ at: [0, 0.82, 0], turn: [0, 0, Math.PI / 2], colour: 0, drum: { bottom: 0.9, top: 0.9, height: 1.3, sides: 12 } }],
+  windPump: [pole(0, 0, 1.1, -0.5, 9.4, 0.2), pole(2.3, 0.5, 1.05, -0.4, 0.7)],
   // The tent and the crate; the firewood and the ring of stones are low.
   camp: [{ at: [0, 0.62, 0], turn: [Math.PI / 2, Math.PI, 0], colour: 0, drum: { bottom: 1.3, top: 1.3, height: 2.6, sides: 3 } }, box(2, 0.3, 1.6, 0.7, 0.6, 0.7, [0, 0.4, 0])],
   lamp: [pole(0, 0, 0.1, -0.5, 3.3)],

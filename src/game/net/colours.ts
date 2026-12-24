@@ -7,7 +7,7 @@ export interface JeepColour {
 }
 
 export const COLOURS: readonly JeepColour[] = [
-  { paint: '#c8452f', text: '#ff9a86' },
+  { paint: '#d63a24', text: '#ff9a86' },
   { paint: '#2478d4', text: '#86c2ff' },
   { paint: '#e9b81f', text: '#ffd95e' },
   { paint: '#3c9d45', text: '#96e69d' },

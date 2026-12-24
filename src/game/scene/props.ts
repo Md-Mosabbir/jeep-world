@@ -19,6 +19,7 @@ import {
 } from "./foliage";
 import { KIT_KINDS, Kit, planKit, planLandmarks, type KitKind } from "./kit";
 import { boardsIn } from "./boards";
+import { polesIn } from "./power-line";
 import { isTaken, takenBy } from "./footing";
 import { SPECS } from "../world/biomes";
 import { planFlora } from "../world/flora";
@@ -182,6 +183,7 @@ export class Props {
       ...takenBy(built),
       ...takenBy(planLandmarks(w, c.cx, c.cz, CHUNK_SIZE)),
       ...boardsIn(w, z0 - 8, z0 + CHUNK_SIZE + 8),
+      ...polesIn(w, z0 - 8, z0 + CHUNK_SIZE + 8),
     ];
     for (let j = 0; j < cells; j++) {
       for (let i = 0; i < cells; i++) {

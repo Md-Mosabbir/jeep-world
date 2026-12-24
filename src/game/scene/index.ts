@@ -93,7 +93,8 @@ import { Boost } from "./boost";
 import { BOARDS, Boards, type NearBoard } from "./boards";
 import { decodePng } from "./png";
 import { World } from "./terrain";
-import { waterMaterial } from "./water";
+import { Rings, waterMaterial } from "./water";
+import { PowerLine } from "./power-line";
 import { Autopilot, Vehicle, WHEELS, type DriveInput } from "../vehicle";
 import { WeatherClock, remapClamp, weatherLabel, type WeatherName } from "./weather";
 import { Fog } from "./fog";
@@ -597,7 +598,12 @@ export async function createDemo(
     quality.shadowMap > 0,
     (s) => vehicle.physics.addSolid(s),
   );
+  const powerLine = new PowerLine(world, propsGroup, shading, quality.shadowMap > 0, (s) => vehicle.physics.addSolid(s));
+  /** Rings the jeep makes in lakes. */
+  const rings = new Rings();
   const water = waterMaterial({
+    fine: quality.name !== "low",
+    rings,
     cycle,
     perlin: props.foliage.perlin,
     time: props.foliage.wind.localTime,
@@ -913,6 +919,7 @@ export async function createDemo(
     // The jeep is soaked within seconds, also by driving through a lake.
     const lake = world.water(vehicle.x, vehicle.z);
     const splashed = !!lake && lake.depth > 0 && vehicle.y < world.waterLevel(vehicle.x, vehicle.z) + 0.6;
+    rings.update(dt, vehicle.x, vehicle.z, vehicle.speed, splashed && vehicle.y > world.waterLevel(vehicle.x, vehicle.z) - 0.6);
     const soak = Math.max(wetGoal, splashed ? 1 : 0);
     soaked.value += (soak - soaked.value) * Math.min(1, dt / (soak > soaked.value ? 3 : 14));
     cycle.advance(dt);
@@ -931,6 +938,7 @@ export async function createDemo(
       lc.g * sun.intensity + hc.g * hemi.intensity,
       lc.b * sun.intensity + hc.b * hemi.intensity,
     );
+    jeep.brake.value += ((vehicle.braking ? 1 : 0) - jeep.brake.value) * Math.min(1, dt * 14);
     jeep.sync(vehicle);
     others.update(camera.position, jeep.lightTint, (code) => friendBodies.offset(code));
     gates.update(t);
@@ -964,6 +972,7 @@ export async function createDemo(
     farLand.focus(vehicle.x, vehicle.z);
     farLand.update(vehicle.x, vehicle.z, field.reach(vehicle.x, vehicle.z), seasons.state.snow);
     boards.update(vehicle.x, vehicle.z);
+    powerLine.update(vehicle.z);
     grass.follow(vehicle.x, vehicle.z);
     camera.updateMatrixWorld();
     grass.view(camera);
@@ -1647,6 +1656,7 @@ export async function createDemo(
       farLand.dispose();
       props.dispose();
       boards.dispose();
+      powerLine.dispose();
       landmarks.dispose();
       sites.dispose();
       castles.dispose();

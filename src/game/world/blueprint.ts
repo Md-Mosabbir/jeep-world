@@ -43,7 +43,11 @@ export type Part =
   /** A round or many-sided block, narrower or wider at the top: towers, roofs, pyramids, spikes. */
   | (Common & { drum: { bottom: number; top: number; height: number; sides: number } })
   /** A ball, squashed to these half sizes: domes, clouds, boulders. `fine` for big ones you look at closely. */
-  | (Common & { ball: V3; fine?: boolean });
+  | (Common & { ball: V3; fine?: boolean })
+  /** A shape of its own, only looked at: put hidden parts where it is solid. It keeps its colours if it has any. */
+  | (Common & { made: () => BufferGeometry; solid: false });
+
+type SolidPart = Exclude<Part, { made: unknown }>;
 
 export type Blueprint = readonly (Part | KitPart)[];
 
@@ -57,6 +61,11 @@ export function blueprintGeometry(parts: Blueprint, town: Town | null = null): B
     }
     if (p.hidden && town) continue;
     if (p.cobbles && 'drum' in p) b.add(cobbleStones(p.drum.top, p.drum.bottom, p.drum.height, p.cobbles), at(...p.at), null);
+    if ('made' in p) {
+      const g = p.made();
+      b.add(g, at(...p.at, ...(p.turn ?? [0, 0, 0])), g.hasAttribute('color') ? null : linear(p.colour));
+      continue;
+    }
     const g =
       'ball' in p
         ? new IcosahedronGeometry(1, p.fine ? 4 : 2).scale(...p.ball)
@@ -115,9 +124,9 @@ const turnOf = ([x, y, z]: V3): Quat =>
   mul(mul(axisAngle([1, 0, 0], x), axisAngle([0, 1, 0], y)), axisAngle([0, 0, 1], z));
 
 /** How high a part reaches, and how far from the middle at its foot. For upright parts. */
-export const topOf = (p: Part) => p.at[1] + ('ball' in p ? p.ball[1] : ('box' in p ? p.box[1] : p.drum.height) / 2);
+export const topOf = (p: Part) => p.at[1] + ('made' in p ? 0 : 'ball' in p ? p.ball[1] : ('box' in p ? p.box[1] : p.drum.height) / 2);
 export const footOf = (parts: Blueprint) =>
-  parts.reduce((far, p) => ('piece' in p ? far : Math.max(far, Math.hypot(p.at[0], p.at[2]) + ('ball' in p ? Math.max(p.ball[0], p.ball[2]) : 'box' in p ? Math.hypot(p.box[0], p.box[2]) / 2 : p.drum.bottom))), 0);
+  parts.reduce((far, p) => ('piece' in p || 'made' in p ? far : Math.max(far, Math.hypot(p.at[0], p.at[2]) + ('ball' in p ? Math.max(p.ball[0], p.ball[2]) : 'box' in p ? Math.hypot(p.box[0], p.box[2]) / 2 : p.drum.bottom))), 0);
 
 /** The town pieces that are solid by themselves, as plain parts. */
 const pieceParts = (p: KitPart): Part[] => {
@@ -126,6 +135,7 @@ const pieceParts = (p: KitPart): Part[] => {
   return (TOWN_SOLIDS[p.piece] ?? []).map(s => {
     const o = rotate(axisAngle([0, 1, 0], yaw), s.at);
     const at: V3 = [p.at[0] + o[0] * k, p.at[1] + o[1] * k, p.at[2] + o[2] * k];
+    if ('made' in s) return { ...s, at };
     if ('ball' in s) return { ...s, at, ball: s.ball.map(v => v * k) as V3 };
     return 'box' in s
       ? { ...s, at, turn: [0, yaw, 0], box: s.box.map(v => v * k) as V3 }
@@ -137,7 +147,7 @@ const pieceParts = (p: KitPart): Part[] => {
 export function blueprintSolids(parts: Blueprint, where: V3, yaw: number, scale = 1): Solid[] {
   const face = axisAngle([0, 1, 0], yaw);
   return parts
-    .flatMap(p => ('piece' in p ? pieceParts(p) : p.solid === false ? [] : [p]))
+    .flatMap(p => ('piece' in p ? pieceParts(p) : [p]).filter((q): q is SolidPart => q.solid !== false && !('made' in q)))
     .map((p): Solid => {
       const o = rotate(face, p.at);
       const place: V3 = [where[0] + o[0] * scale, where[1] + o[1] * scale, where[2] + o[2] * scale];

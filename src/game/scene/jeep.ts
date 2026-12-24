@@ -6,7 +6,8 @@
  * Worker and in Node). If the file cannot be loaded, plain cylinders stand in.
  * The body is built in code (jeepbody.ts).
  */
-import { wetCoat, type WetLook } from "./wet";
+import { ContactShadow } from "./contact-shadow";
+import { jeepCoat, type WetLook } from "./wet";
 import {
   BufferAttribute,
   BufferGeometry,
@@ -37,6 +38,7 @@ import type { Vehicle } from "../vehicle";
 import { LIGHT, defaultMaterial, type ShadingContext } from "./foliage";
 import {
   BODY_WIDEN,
+  COAT,
   WHEEL,
   WHEEL_SCALE,
   coilover,
@@ -143,6 +145,13 @@ function fallbackParts(): Part[] {
   ];
 }
 
+/** Parts that say nothing of what they are made of are plain (every part shares one material). */
+function plainCoat(g: BufferGeometry): BufferGeometry {
+  if (!g.hasAttribute("coat"))
+    g.setAttribute("coat", new BufferAttribute(new Float32Array(g.getAttribute("position").count).fill(COAT.plain), 1));
+  return g;
+}
+
 /** What the model needs to stand like a vehicle: a real one, or a friend's from the network. */
 export interface JeepPose {
   x: number;
@@ -194,6 +203,9 @@ export class JeepModel {
   }
   /** Mud on the body, 0..1 (the "decals" job sets it). Only the paint's colour changes. */
   readonly dirt = uniform(0).setGroup(renderGroup);
+  /** The tail lamps: 0 dim, 1 braking. */
+  readonly brake = uniform(0).setGroup(renderGroup);
+  private readonly contact: ContactShadow | null;
   /** The jeep's height in the world, so the mud sits on the lower body. */
   private readonly base = uniform(0).setGroup(renderGroup);
 
@@ -217,6 +229,8 @@ export class JeepModel {
     for (const p of parts) if (!p.name.startsWith("Wheel_")) p.geo.dispose();
 
     const c = attribute<"vec4">("color", "vec4");
+    const coat = attribute<"float">("coat", "float");
+    const tail = coat.negate().clamp(0, 1);
     // Mud: thickest at the wheels and sills, splashed up the sides in streaks.
     const streaks = sin(positionLocal.x.mul(9.1))
       .mul(sin(positionLocal.z.mul(6.3).add(positionLocal.y.mul(4.7))))
@@ -237,9 +251,10 @@ export class JeepModel {
       m = defaultMaterial({ ...shading, shadowColor }, {
         colorNode: paint as unknown as Node<"vec3">,
         glowNode: c.a as unknown as Node<"float">,
-        glowGain: 1.6,
+        // Tail lamps burn low until the brakes are on.
+        glowGain: mix(1.6, mix(0.85, 3.4, this.brake), tail) as unknown as Node<"float">,
         groundY: this.base.add(WHEEL.y - WHEEL.r) as unknown as Node<"float">,
-        ...(wet ? { finish: wetCoat(wet) } : {}),
+        ...(wet ? { finish: jeepCoat(wet, coat.clamp(0, 1) as unknown as Node<"float">) } : {}),
       });
     } else {
       m = new MeshLambertNodeMaterial();
@@ -251,7 +266,11 @@ export class JeepModel {
     this.body.rotation.y = -Math.PI / 2;
     this.root.add(this.body);
 
+    this.contact = shading ? new ContactShadow(shading) : null;
+    if (this.contact) this.root.add(this.contact.mesh);
+
     const add = (geo: BufferGeometry, parent: Group) => {
+      plainCoat(geo);
       const mesh = new Mesh(geo, m);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -263,7 +282,7 @@ export class JeepModel {
     this.painted = add(jeepBody(spare), this.body).geometry;
     const guard = wheelGuard();
     const guardLeft = mirroredGuard();
-    this.geos.push(guard, guardLeft);
+    this.geos.push(plainCoat(guard), plainCoat(guardLeft));
     for (let i = 0; i < 4; i++) {
       const [vx, vz] = WHEELS[i]!;
       // Vehicle frame (x right, z forward) to model frame (x forward, z left).
@@ -290,7 +309,7 @@ export class JeepModel {
     }
     const coilGeo = coilover();
     const armGeo = suspensionArm();
-    this.geos.push(coilGeo, armGeo);
+    this.geos.push(plainCoat(coilGeo), plainCoat(armGeo));
     this.coils = new InstancedMesh(coilGeo, m, 4);
     this.arms = new InstancedMesh(armGeo, m, 4);
     for (const im of [this.coils, this.arms]) {
@@ -339,6 +358,7 @@ export class JeepModel {
       w.mesh.rotation.z = -v.wheelSpin;
     }
     this.placeSuspension(v.suspension);
+    this.contact?.rest(v.suspension);
   }
 
   /**
@@ -374,5 +394,6 @@ export class JeepModel {
     this.root.removeFromParent();
     for (const g of this.geos) g.dispose();
     this.material.dispose();
+    this.contact?.dispose();
   }
 }

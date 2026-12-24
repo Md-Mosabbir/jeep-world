@@ -381,7 +381,10 @@ export class Grass {
         .mul(fade)
         .toVar();
       const looks = texture(lookMap, xz.div(SPAN)).toVar();
-      bladeColor.assign(looks.rgb);
+      // Ours: here and there a patch in a second colour, a little warmer and lighter,
+      // so a wide field is not one flat sheet. Read far off the height's own place, or tall would mean light.
+      const patch = smoothstep(0.52, 0.72, texture(opts.perlin, xz.mul(0.0173).add(0.31)).r);
+      bladeColor.assign(looks.rgb.mul(mix(vec3(1, 1, 1), vec3(1.3, 1.16, 0.86), patch)));
       // Tall stands bow down between the camera and the jeep, so they never hide it.
       const away = distance(vec3(xz.x, ground.r.add(ground.b), xz.y), cameraPosition);
       const tall = min(looks.a.mul(GRASS_TALLEST), smoothstep(6, 13, away).mul(GRASS_TALLEST).add(0.9));
