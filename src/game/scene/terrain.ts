@@ -10,7 +10,8 @@
 import { Catapults } from '../world/catapults';
 import { STRUCTURES, type StructureSpec } from '../world/structures';
 import { SPECS, strongest, weigh, type Biome, type Weights, mixGrass } from '../world/biomes';
-import { CAVE, PAD_REACH, ROOF, STRUCTURE_CELL, Sites, caveCoords, caveCut, caveFloor, type Cave } from '../world/sites';
+import { air, cutGround, doorway, nearOpening, type Cave } from '../world/caves';
+import { PAD_REACH, STRUCTURE_CELL, Sites } from '../world/sites';
 import { underCastle } from '../world/castle/layout';
 import { isCastle } from '../world/structures';
 import { hash2 } from './hash';
@@ -291,11 +292,7 @@ export class World {
       const d = Math.hypot(x - s.x, z - s.z) / s.radius;
       if (d < PAD_REACH) h += (s.level - h) * smooth(PAD_REACH, 1, d);
     }
-    for (const c of this.sites.cavesNear(x, z)) {
-      const { t, side } = caveCoords(c, x, z);
-      const cut = caveCut(t, side);
-      if (cut > 0) h += (Math.min(h, caveFloor(c, t)) - h) * cut;
-    }
+    for (const c of this.sites.cavesNear(x, z)) h = cutGround(c, x, z, h);
     return h;
   }
 
@@ -316,19 +313,20 @@ export class World {
     });
   }
 
-  /** The cave (x, z) is in, if any. */
-  caveAt(x: number, z: number): { cave: Cave; t: number; side: number } | null {
-    for (const cave of this.sites.cavesNear(x, z)) {
-      const { t, side } = caveCoords(cave, x, z);
-      if (caveCut(t, side) > 0.02) return { cave, t, side };
-    }
-    return null;
+  /** Whether a cave's way in, or the hole in its roof, is within `more` metres. */
+  opensNear(x: number, z: number, more: number): boolean {
+    return this.sites.cavesNear(x, z).some(c => nearOpening(c, x, z, more));
   }
 
-  /** The height of the roof over (x, z), or Infinity under the sky. */
-  ceiling(x: number, z: number): number {
-    const c = this.caveAt(x, z);
-    return c && c.t > ROOF[0] && c.t < ROOF[1] ? caveFloor(c.cave, c.t) + CAVE.headroom : Infinity;
+  /** The cave whose own ground takes over here, if any. */
+  doorAt(x: number, z: number): Cave | null {
+    return this.sites.cavesNear(x, z).find(c => doorway(c, x, z) < 0) ?? null;
+  }
+
+  /** The cave a point under the ground is in, if any. */
+  caveAt(x: number, y: number, z: number): Cave | null {
+    const h = this.height(x, z);
+    return this.sites.cavesNear(x, z).find(c => y > c.low - 4 && (doorway(c, x, z) < 0 ? y < h + 4 : y < h - 1.5) && air(c, x, y, z) > -1.6) ?? null;
   }
 
   /** The land itself, before structures and caves. */
@@ -486,7 +484,7 @@ export class World {
     if (w && w.d < 1) return 'water';
     // A bare shore around the water, in his orange dirt.
     if (w && w.d < 1.12) return 'dirt';
-    if (this.caveAt(x, z)) return 'cave';
+    if (this.opensNear(x, z, -1)) return 'cave';
     if (this.built(x, z)) return 'paved';
     if (this.catapults.covers(x, z, 0.6)) return 'dirt';
     const d = Math.abs(this.roadDistance(x, z));
@@ -537,7 +535,7 @@ export class World {
     if (w && w.d <= 1.2) return false;
     if (this.sites.structuresNear(x, z, 45).some(s => Math.hypot(x - s.x, z - s.z) < s.radius + 3)) return false;
     if (this.inCastle(x, z, 78) || this.sites.onWay(x, z, 1.5) || this.catapults.covers(x, z, 3)) return false;
-    return !this.caveAt(x, z);
+    return !this.opensNear(x, z, 2);
   }
 
   /** Whether a castle, its moat or its way in (as far out as `way`) stands here. */

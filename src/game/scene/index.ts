@@ -74,6 +74,7 @@ import { Props } from "./props";
 import { Landmarks } from "./landmarks";
 import { FarLand } from "./farland";
 import { PoolView } from "./instance-pool";
+import { CaveField } from "./cave-field";
 import { SiteField } from "./site-field";
 import { Castles } from "./castles";
 import { Decals, markKind } from "./decals";
@@ -294,6 +295,7 @@ export interface Demo {
   readonly tornado: Tornado;
   /** The pads that throw you. */
   readonly catapults: CatapultField;
+  readonly caves: CaveField;
   /** The race's next checkpoints. */
   readonly gates: Gates;
   /** Puts the jeep down anywhere, with the land there built at once. */
@@ -588,7 +590,7 @@ export async function createDemo(
   const landmarks = new Landmarks(world, props.kit, propsGroup, cycle.night, (s) =>
     vehicle.physics.addSolid(s),
   );
-  const sites = new SiteField(world, props.kit, propsGroup, shading, quality.shadowMap > 0, (s) =>
+  const sites = new SiteField(world, props.kit, (s) =>
     vehicle.physics.addSolid(s),
   );
   const poolView = new PoolView(quality.smallest);
@@ -652,7 +654,15 @@ export async function createDemo(
     quality.radius >= 3 ? 140 : 90,
   );
   // Its own lamps light what is around it, not itself.
-  const jeep = new JeepModel(await jeepData, { ...shading, headlight: undefined }, jeepWet);
+  // Under the ground the jeep is lit by what the cave is lit by.
+  const underLight = uniform(new Vector3()).setGroup(renderGroup);
+  const underness = uniform(0).setGroup(renderGroup);
+  const jeepShading: ShadingContext = {
+    ...shading,
+    lightColor: mix(cycle.light, underLight, underness) as unknown as Node<"vec3">,
+    shadowColor: mix(cycle.shadow, underLight.mul(0.45), underness) as unknown as Node<"vec3">,
+  };
+  const jeep = new JeepModel(await jeepData, { ...jeepShading, headlight: undefined }, jeepWet);
   scene.add(jeep.root);
   grassMask.add(jeep.body);
   let masked: JeepModel | null = null;
@@ -660,7 +670,7 @@ export async function createDemo(
   const signaller = new Signaller();
   /** What every jeep's lamps and wipers go by. */
   const air = { dark: 0, rain: 0 };
-  const others = new OtherJeeps(scene, await jeepData, shading, jeepWet);
+  const others = new OtherJeeps(scene, await jeepData, jeepShading, jeepWet);
   const gates = new Gates(scene, world);
   const boost = new Boost(scene as unknown as Group);
   const _boostTarget = new Vector3();
@@ -749,6 +759,8 @@ export async function createDemo(
       leaves.blow(vehicle.x, vehicle.z, 26);
     },
   );
+  const caves = new CaveField(world, vehicle.physics, effects, shading, props.foliage.perlin, MAIN_VIEW_LAYER);
+  vehicle.caves = caves;
   const catapults = new CatapultField(world, vehicle.physics, vehicle, effects, shading, props.foliage.perlin, quality.shadowMap > 0, ({ size, own, x, y, z }) => {
     const big = { small: 0.5, medium: 0.75, large: 1 }[size];
     explosions.sparks(x, y + 0.3, z, Math.round(26 * big) + 10, { colours: [0xfff0d2, 0xffd27a, 0xd8cbdc], speed: 9 + 9 * big, up: 0.5, life: 0.9, size: 0.2, gravity: 10, drag: 1.4, glow: 1.6 });
@@ -793,6 +805,9 @@ export async function createDemo(
   /** The orbit on show, easing towards the one asked for. */
   const view: Orbit = { yaw: 0, pitch: 0 };
   let director: Director | null = null;
+  /** In a cave: how much of the way back the camera has room for. */
+  let caveBack = 1;
+  const _eye = new Vector3();
   const placeCamera = (dt: number) => {
     if (director) {
       camera.up.set(0, 1, 0);
@@ -836,6 +851,24 @@ export async function createDemo(
       wantY = Math.max(wantY, cy + 0.6 + (rise - 0.6) / f);
     }
     const p = camera.position;
+    if (vehicle.under) {
+      // In a cave: as far back as the rock lets it, the same way round.
+      _eye.set(cx, cy + 1.2, cz);
+      look.set(wantX, Math.min(wantY < cy ? wantY : cy + (chase ? 3 + 8.5 * Math.sin(view.pitch) : 1.5), cy + 8), wantZ);
+      const free = caves.sight(_eye, look);
+      caveBack += (free - caveBack) * (dt <= 0 || free < caveBack ? 1 : 1 - Math.exp(-dt * 3));
+      look.lerpVectors(_eye, look, caveBack);
+      p.x = look.x;
+      p.z = look.z;
+      p.y += (look.y - p.y) * (dt <= 0 ? 1 : 1 - Math.exp(-dt * 9));
+      const ahead = 4 * Math.max(0, Math.cos(view.yaw)) * Math.cos(view.pitch);
+      look.set(cx + fx * ahead, cy + 0.9, cz + fz * ahead);
+      camera.lookAt(look);
+      camPos.value.copy(p);
+      sky.dome.position.copy(p);
+      return;
+    }
+    caveBack = 1;
     if (chase) {
       // Behind the jeep at a set distance; only the height eases, so kicks and landings don't jolt it.
       p.x = wantX;
@@ -850,8 +883,6 @@ export async function createDemo(
       p.y += (wantY - p.y) * k;
     }
     p.y = Math.max(p.y, world.height(p.x, p.z) + 1.2);
-    // Under a cave's roof, stay under it.
-    p.y = Math.min(p.y, world.ceiling(p.x, p.z) - 0.7);
     // Looking around, the jeep stays in the middle.
     const ahead = 4 * Math.max(0, Math.cos(view.yaw)) * Math.cos(view.pitch);
     if (chase) look.set(cx + fx * ahead, cy + 0.8, cz + fz * ahead);
@@ -888,7 +919,10 @@ export async function createDemo(
     const dt = slowMotion.step(real);
     friendBodies.follow(others.followed, dt);
     vehicle.airControl = !autopilot;
-    tornado.step(dt, !autopilot);
+    tornado.step(dt, !autopilot && !vehicle.under);
+    caves.update(vehicle.x, vehicle.y, vehicle.z, quality.name === "low" ? 2 : 3);
+    underness.value = caves.under;
+    underLight.value.copy(caves.light);
     catapults.on = !autopilot && tornado.grips && !tornado.grip.held;
     catapults.step(dt, others.touching());
     castles.step(Date.now() / 1000, dt, vehicle.x, vehicle.z);
@@ -1000,8 +1034,8 @@ export async function createDemo(
       lc.b * sun.intensity + hc.b * hemi.intensity,
     );
     const { night } = cycle.state;
-    air.dark = Math.max(remapClamp(night, 0.3, 0.65, 0, 1), 0.8 * tornado.storm);
-    air.rain = w.rain;
+    air.dark = Math.max(remapClamp(night, 0.3, 0.65, 0, 1), 0.8 * tornado.storm, caves.under);
+    air.rain = w.rain * (1 - caves.under);
     details.step(dt, { x: vehicle.x, z: vehicle.z, heading: vehicle.heading, signs: signaller.signs, ...air });
     jeep.show(details);
     jeep.sync(vehicle);
@@ -1533,7 +1567,7 @@ export async function createDemo(
   );
   grass.layout();
   // Compile the rain, the lightning and the fire now, so the first storm or blast does not stall a frame.
-  const weatherMeshes = [rain.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), ...Object.values(toys.meshes), windLines.mesh, ...tornado.meshes, ...catapults.meshes];
+  const weatherMeshes = [rain.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), ...Object.values(toys.meshes), windLines.mesh, ...tornado.meshes, ...catapults.meshes, ...caves.meshes];
   const shown = weatherMeshes.map((m) => m.visible);
   for (const m of weatherMeshes) m.visible = true;
   // A layer that fails here is compiled by its first drawing instead.
@@ -1605,6 +1639,7 @@ export async function createDemo(
     toys,
     tornado,
     catapults,
+    caves,
     gates,
     teleport(x, z, heading) {
       const far = Math.hypot(x - vehicle.x, z - vehicle.z) > 60;
@@ -1757,6 +1792,7 @@ export async function createDemo(
       toys.dispose();
       tornado.dispose();
       catapults.dispose();
+      caves.dispose();
       friendBodies.dispose();
       balloon.dispose();
       explosions.dispose();

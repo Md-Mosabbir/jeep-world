@@ -4,6 +4,7 @@
  * at a clear place to land, so friends find the same ones.
  */
 import { hash2 } from '../scene/hash';
+import { CAVE_BOUND, nearOpening, type Cave } from './caves';
 import type { Structure } from './sites';
 
 /** The world's gravity (physics-world.ts), which every arc is worked out with. */
@@ -54,7 +55,7 @@ export interface PadLand {
   nearLake(x: number, z: number, room: number): boolean;
   sites: {
     structuresNear(x: number, z: number, room: number): Structure[];
-    cavesNear(x: number, z: number, room?: number): unknown[];
+    cavesNear(x: number, z: number, room?: number): Cave[];
   };
 }
 
@@ -70,6 +71,8 @@ const FLAT = 0.8;
 const BLEND = 1.9;
 /** It keeps this far from the road (m), but often in sight of it. */
 const ROAD = 13;
+
+const opens = (land: PadLand, x: number, z: number, room: number) => land.sites.cavesNear(x, z, CAVE_BOUND + room).some(c => nearOpening(c, x, z, room));
 
 const sizeOf = (h: number): PadSize => (h < 0.34 ? 'small' : h < 0.66 ? 'medium' : 'large');
 
@@ -113,14 +116,14 @@ function tryPad(land: PadLand, i: number, j: number, size: PadSize, h: (k: numbe
   const y = level(land, x, z, spec.foot, UNEVEN);
   if (y === null || !reached(land, x, z, y, spec.foot)) return null;
   if (land.sites.structuresNear(x, z, 130).some(s => Math.hypot(s.x - x, s.z - z) < s.radius * 1.7 + spec.foot + 6)) return null;
-  if (land.sites.cavesNear(x, z).length) return null;
+  if (opens(land, x, z, spec.foot * 2 + 2)) return null;
   const far = spec.throws[0] + (spec.throws[1] - spec.throws[0]) * h(3);
   const start = y + spec.tall;
   for (let k = 0; k < 6; k++) {
     const heading = (h(4) + k / 6) * Math.PI * 2;
     const [dx, dz] = [Math.sin(heading), Math.cos(heading)];
     const [lx, lz] = [x + dx * far, z + dz * far];
-    if (land.nearLake(lx, lz, 16)) continue;
+    if (land.nearLake(lx, lz, 16) || opens(land, lx, lz, 16)) continue;
     if (level(land, lx, lz, 9, LANDING) === null) continue;
     if (land.sites.structuresNear(lx, lz, 130).some(s => Math.hypot(s.x - lx, s.z - lz) < s.radius + 18)) continue;
     const ground = land.surface(lx, lz);

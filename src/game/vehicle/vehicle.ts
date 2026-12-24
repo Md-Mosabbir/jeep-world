@@ -115,6 +115,10 @@ export class Vehicle {
   readonly dance = new Dance();
   readonly dodge = new Dodge();
   readonly physics: PhysicsWorld;
+  /** Knows where the jeep may be under the ground. */
+  caves: { holds(x: number, y: number, z: number): boolean } | null = null;
+  /** In a cave: the ground overhead doesn't hold it. */
+  under = false;
 
   private readonly body: RAPIER.RigidBody;
   /** What touches the ground, and what touches the things on it (see physics/layers.ts). */
@@ -318,6 +322,11 @@ export class Vehicle {
     const dt = STEP;
     const t = v3(this.body.translation());
     this.physics.focus(t[0], t[2]);
+    const under = this.caves?.holds(t[0], t[1], t[2]) ?? false;
+    if (under !== this.under) {
+      this.under = under;
+      this.hull.setCollisionGroups(under ? LAYERS.hullUnder : LAYERS.hull);
+    }
     if (input.horn && !this.hornHeld) this.dance.hop();
     this.hornHeld = !!input.horn;
     this.dance.step(dt, input.dance);
@@ -325,7 +334,7 @@ export class Vehicle {
       this.wheels.setWheelSuspensionRestLength(i, SUSPENSION_REST + PRELOAD + l);
       this.wheels.setWheelSuspensionRelaxation(i, this.dance.pushing(i) ? RELAX_DANCING : RELAX);
     });
-    this.wheels.updateVehicle(dt, undefined, LAYERS.wheels);
+    this.wheels.updateVehicle(dt, undefined, this.under ? LAYERS.wheelsUnder : LAYERS.wheels);
     let down = 0;
     for (let i = 0; i < WHEELS.length; i++) {
       this.contact[i] = this.wheels.wheelIsInContact(i);
@@ -540,7 +549,7 @@ export class Vehicle {
   private keepInWorld(): void {
     const p = v3(this.body.translation());
     if (!Number.isFinite(p[0] + p[1] + p[2])) this.placeOnRoad(Number.isFinite(this.z) ? this.z : 0);
-    else if (p[1] < this.world.height(p[0], p[2]) - 1.5) this.placeAt(p[0], p[2], this.heading);
+    else if (!this.under && p[1] < this.world.height(p[0], p[2]) - 1.5) this.placeAt(p[0], p[2], this.heading);
   }
 
   /** What the shells touched in the last step. A trunk or a rock stops the jeep, but never throws it into the air. */

@@ -29,7 +29,7 @@ export interface Land {
   normalY(x: number, z: number, e?: number): number;
   roadX(z: number): number;
   water(x: number, z: number): { d: number } | null;
-  caveAt(x: number, z: number): object | null;
+  opensNear(x: number, z: number, more: number): boolean;
   sites: { structuresNear(x: number, z: number, room: number): { x: number; z: number; radius: number }[] };
 }
 
@@ -39,7 +39,7 @@ export const newRaceId = () => Math.random().toString(36).slice(2);
 export function isClear(w: Land, x: number, z: number): boolean {
   const lake = w.water(x, z);
   if (lake && lake.d < 1.15) return false;
-  if (w.normalY(x, z, 2) < 0.88 || w.caveAt(x, z)) return false;
+  if (w.normalY(x, z, 2) < 0.88 || w.opensNear(x, z, 3)) return false;
   return !w.sites.structuresNear(x, z, 45).some(s => Math.hypot(x - s.x, z - s.z) < s.radius + 3);
 }
 

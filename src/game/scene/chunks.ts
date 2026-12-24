@@ -18,7 +18,8 @@ import {
 } from "three/webgpu";
 import { mixColour, mixLake, mixWater } from "../world/biomes";
 import { GROUND_SQUARE } from "../physics/physics-world";
-import { linear, mixRgb } from "./palette";
+import { CAVE_BOUND, doorway } from "../world/caves";
+import { mixRgb } from "./palette";
 import { LAKE_CELL, isGrassy, type Lake, type World } from "./terrain";
 
 export const CHUNK_SIZE = 64;
@@ -39,12 +40,6 @@ export interface Chunk {
   /** How much snow the seasons job has laid on this chunk so far (0..1). */
   snow: number;
 }
-
-// Bruno Simon's floor colours (folio-2025 Terrain.js, MIT): the dry end of his dirt gradient.
-const C = {
-  cave: linear(0x5d4a68),
-  caveDark: linear(0x3c2f4c),
-};
 
 export const chunkKey = (cx: number, cz: number) => `${cx},${cz}`;
 
@@ -155,7 +150,7 @@ function* chunkSteps(
             ? mixRgb(mixColour(w, "road"), shallow, b / 0.3)
             : mixRgb(shallow, mixLake(w, 1), Math.min(1, (b - 0.3) / 0.6));
       } else if (kind === "dirt") c = mixColour(world.biomes(x, z), "road");
-      else if (kind === "cave") c = mixRgb(C.cave, C.caveDark, mt);
+      else if (kind === "cave") c = mixRgb(mixColour(world.biomes(x, z), "rock"), mixColour(world.biomes(x, z), "rockDark"), mt);
       else {
         const w = world.biomes(x, z);
         // Badlands rock shows its layers.
@@ -174,8 +169,11 @@ function* chunkSteps(
   }
   const idx = new Uint16Array((segments * segments + (skirt ? 4 * segments : 0)) * 6);
   let o = 0;
+  // Where a cave opens, its own rock takes over.
+  const doors = world.sites.cavesNear(x0 + CHUNK_SIZE / 2, z0 + CHUNK_SIZE / 2, CAVE_BOUND + CHUNK_SIZE);
   for (let j = 0; j < segments; j++) {
     for (let i = 0; i < segments; i++) {
+      if (doors.some(d => doorway(d, x0 + (i + 0.5) * step, z0 + (j + 0.5) * step) < 0)) continue;
       const a = j * n + i;
       const b = a + 1;
       const c = a + n;
@@ -220,7 +218,7 @@ function* chunkSteps(
   g.setAttribute("grass", new BufferAttribute(grs, 1));
   // Snow cover, 0..1 per vertex, written later by the seasons job (see snow.ts).
   g.setAttribute("snow", new BufferAttribute(new Float32Array(all), 1));
-  g.setIndex(new BufferAttribute(idx, 1));
+  g.setIndex(new BufferAttribute(o < idx.length ? idx.slice(0, o) : idx, 1));
   g.computeBoundingSphere();
   g.userData.water =
     wdepth && wlevel ? buildWaterGeometry(pos, wdepth, wlevel, segments, (x, z) => mixWater(world.biomes(x, z))) : null;

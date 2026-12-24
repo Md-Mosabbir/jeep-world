@@ -17,7 +17,7 @@ export async function furnish(world: World, addSolid: (s: Solid) => () => void, 
   const group = new Group();
   const props = new Props(world, group, { maxChunks, density, models: await readModels(plantFile(), null, null), shadows: false, shading, night: float(0), addSolid });
   const landmarks = new Landmarks(world, props.kit, group, float(0), addSolid);
-  const sites = new SiteField(world, props.kit, group, shading, false, addSolid);
+  const sites = new SiteField(world, props.kit, addSolid);
   return {
     props,
     landmarks,

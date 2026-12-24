@@ -5,23 +5,13 @@
  */
 import { hash2 } from '../scene/hash';
 import type { Biome } from './biomes';
+import { CAVE_BOUND, CAVE_CELL, nearOpening, planCave, type Cave } from './caves';
 import type { Placed } from './layouts';
 import { STRUCTURES, isCastle, structuresOf, type StructureKind, type StructureSpec } from './structures';
 
 export const STRUCTURE_CELL = 210;
-export const CAVE_CELL = 330;
 /** A levelled pad blends back into the hills by this many radii. */
 export const PAD_REACH = 1.7;
-export const CAVE = {
-  /** Half the width of the tunnel floor, and of the ground it changes. */
-  half: 7,
-  reach: 10.5,
-  length: 140,
-  depth: 9.5,
-  /** Share of the length each way down takes. */
-  slope: 0.32,
-  headroom: 7,
-};
 /** Paths: how far the road may be from a place's edge, half their width, and how far they wind (m). */
 export const WAY = { reach: 70, half: 1.9, bend: 2.2 } as const;
 /** Spots tried in each square before leaving it empty. */
@@ -30,7 +20,6 @@ const TRIES = 8;
 const CASTLE_TRIES = 6;
 /** Castles keep this far from the edge of their square (m). */
 const CASTLE_ROOM = 48;
-const CAVE_BOUND = CAVE.length / 2 + CAVE.reach + 14;
 
 export interface Structure {
   kind: StructureKind;
@@ -45,18 +34,6 @@ export interface Structure {
   scale: number;
   /** Where its path meets the road, or null when the road is too far off or water lies between. */
   way: readonly [x: number, z: number] | null;
-}
-
-export interface Cave {
-  /** Middle, and the direction it runs. */
-  x: number;
-  z: number;
-  dx: number;
-  dz: number;
-  /** How far it winds from side to side. */
-  bend: number;
-  /** The ground's height along it, evenly spaced from one mouth to the other. */
-  ground: number[];
 }
 
 /** What the land is like before any site is cut into it. */
@@ -79,7 +56,7 @@ export class Sites {
   constructor(private readonly land: Land) {}
 
   caveIn(i: number, j: number): Cave | null {
-    return cached(this.caves, i, j, () => this.planCave(i, j));
+    return cached(this.caves, i, j, () => planCave(this.land, i, j));
   }
 
   structureIn(i: number, j: number): Structure | null {
@@ -94,28 +71,6 @@ export class Sites {
     return around(x, z, room, CAVE_CELL, (i, j) => this.caveIn(i, j)).filter(
       c => Math.hypot(c.x - x, c.z - z) < room,
     );
-  }
-
-  private planCave(i: number, j: number): Cave | null {
-    if (hash2(i, j, this.land.seed + 9100) > 0.9) return null;
-    return firstOf(TRIES * 3, n => this.tryCave(i, j, k => hash2(i, j, this.land.seed + 9100 + n * 40 + k)));
-  }
-
-  private tryCave(i: number, j: number, h: (k: number) => number): Cave | null {
-    const spot = this.spot(i, j, CAVE_CELL, 44 + 55 * h(1), h);
-    const a = spot.along + (h(4) - 0.5) * 0.9;
-    const cave: Cave = {
-      x: spot.x, z: spot.z, dx: Math.sin(a), dz: Math.cos(a), bend: (h(5) - 0.5) * 18, ground: [],
-    };
-    const n = 17;
-    for (let k = 0; k < n; k++) {
-      const [x, z] = cavePoint(cave, k / (n - 1));
-      if (Math.abs(this.land.roadDistance(x, z)) < 24 || this.land.nearLake(x, z, 11)) return null;
-      cave.ground.push(this.land.surface(x, z));
-    }
-    // Too steep a hill would leave the roof hanging in the air.
-    for (let k = 1; k < n; k++) if (Math.abs(cave.ground[k]! - cave.ground[k - 1]!) > 4) return null;
-    return cave;
   }
 
   private planStructure(i: number, j: number): Structure | null {
@@ -167,7 +122,7 @@ export class Sites {
     const { x, z } = spot;
     const room = radius * PAD_REACH;
     if (Math.abs(land.roadDistance(x, z)) < room + 13 || land.nearLake(x, z, room)) return null;
-    if (this.cavesNear(x, z, CAVE_BOUND + room).some(c => nearCave(c, x, z) < room + CAVE.reach)) return null;
+    if (this.cavesNear(x, z, CAVE_BOUND + room).some(c => nearOpening(c, x, z, room))) return null;
     // Level with the middle of the ground it covers; not on a mountainside.
     const hs = Array.from({ length: 8 }, (_, k) => {
       const a = (k / 8) * Math.PI * 2;
@@ -273,53 +228,4 @@ function around<T>(x: number, z: number, room: number, cell: number, get: (i: nu
       if (v) out.push(v);
     }
   return out;
-}
-
-// ---------------------------------------------------------------- cave shape
-
-/** The middle of the tunnel floor, t = 0 at one mouth and 1 at the other. */
-export function cavePoint(c: Cave, t: number, side = 0): [number, number] {
-  const along = (t - 0.5) * CAVE.length;
-  const across = c.bend * Math.sin(t * Math.PI * 2) + side;
-  return [c.x + c.dx * along + c.dz * across, c.z + c.dz * along - c.dx * across];
-}
-
-/** Where (x, z) is in a cave's own terms: how far along (0..1 between the mouths) and how far to the side. */
-export function caveCoords(c: Cave, x: number, z: number): { t: number; side: number } {
-  const ox = x - c.x;
-  const oz = z - c.z;
-  const t = (ox * c.dx + oz * c.dz) / CAVE.length + 0.5;
-  return { t, side: ox * c.dz - oz * c.dx - c.bend * Math.sin(t * Math.PI * 2) };
-}
-
-const nearCave = (c: Cave, x: number, z: number) => {
-  let d = Infinity;
-  for (let k = 0; k <= 8; k++) {
-    const [cx, cz] = cavePoint(c, k / 8);
-    d = Math.min(d, Math.hypot(cx - x, cz - z));
-  }
-  return d - CAVE.length / 16;
-};
-
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-
-/** Height of the tunnel floor at t. */
-export function caveFloor(c: Cave, t: number): number {
-  const n = c.ground.length - 1;
-  const at = Math.min(n - 1e-6, Math.max(0, t * n));
-  const k = Math.floor(at);
-  const ground = c.ground[k]! + (c.ground[k + 1]! - c.ground[k]!) * (at - k);
-  return ground - CAVE.depth * smooth(0, CAVE.slope, t) * smooth(1, 1 - CAVE.slope, t);
-}
-
-/** The roof covers this part of the length. */
-export const ROOF = [CAVE.slope * 0.92, 1 - CAVE.slope * 0.92] as const;
-
-/** 0 outside, 1 on the tunnel floor. */
-export function caveCut(t: number, side: number): number {
-  if (t <= 0 || t >= 1) return 0;
-  return smooth(CAVE.reach, CAVE.half, Math.abs(side)) * smooth(0, 0.03, t) * smooth(1, 0.97, t);
 }
