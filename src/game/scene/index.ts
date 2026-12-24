@@ -52,8 +52,6 @@ import {
 } from "three/tsl";
 import { ChunkField, CHUNK_SIZE, NEAR_SEGMENTS, type Chunk } from "./chunks";
 import { createBloom } from "./bloom";
-import { createRays } from "./rays";
-import { Shafts } from "./shafts";
 import { createComposite } from "./composite";
 import { createLoad } from "./load";
 import { DayCycle, type TimeName } from "./daycycle";
@@ -290,11 +288,6 @@ export interface Demo {
   readonly toys: Toys;
   /** The tornado around now, if any. */
   readonly tornado: Tornado;
-  /** Rays of light, or null on low. */
-  rays: ReturnType<typeof createRays> | null;
-  readonly shafts: Shafts;
-  /** Which way the sun stands. */
-  sunDir(): { x: number; y: number; z: number };
   /** The race's next checkpoints. */
   readonly gates: Gates;
   /** Puts the jeep down anywhere, with the land there built at once. */
@@ -736,7 +729,6 @@ export async function createDemo(
       leaves.blow(vehicle.x, vehicle.z, 26);
     },
   );
-  const shafts = new Shafts(world, props.trees, effects, props.foliage.perlin, { low: 12, medium: 28, high: 48 }[quality.name]);
   const friendBodies = new FriendBodies(vehicle.physics, vehicle, MASS);
   friendBodies.onBump = ({ x, y, z, speed }) => {
     const hard = Math.min(1, speed / 25);
@@ -1033,19 +1025,6 @@ export async function createDemo(
       0.5 - _jeepScreen.y * 0.5,
       jeepDist,
     );
-    {
-      const m = tornado.moment;
-      shafts.step(t, cycle, vehicle.x, vehicle.z, m && { x: m.x, z: m.z, amount: tornado.storm });
-      const light = cycle.light.value;
-      rays?.aim(
-        camera,
-        cycle.lightDir.value,
-        cycle.sunDisc.value * (1 - 0.9 * Math.min(1, cycle.overcast * 1.4)),
-        light,
-        m && { x: m.x + m.leanX * 0.4, y: world.height(m.x, m.z) + 34, z: m.z + m.leanZ * 0.4 },
-        tornado.storm,
-      );
-    }
     composite.mapStale.value = opts.staleness
       ? staleAmount(opts.staleness("minimap"))
       : 0;
@@ -1069,12 +1048,10 @@ export async function createDemo(
     samples: 0,
   });
   const bloom = createBloom(sceneRT.texture);
-  const rays = quality.name === "low" ? null : createRays(sceneRT.texture);
   const composite = createComposite({
     scene: sceneRT.texture,
     bloom: bloom.texture,
     minimap: mapRT.texture,
-    ...(rays && { rays }),
   });
   const load = createLoad();
 
@@ -1119,7 +1096,6 @@ export async function createDemo(
       composite.mapRect.value.z = 0;
       renderPass(r, scene, camera, sceneRT, true, fogColor.getHex(), 1);
       bloom.render(r, 1);
-      rays?.render(r);
       renderPass(r, composite.quad, composite.quad.camera, null, true, 0, 1);
       const src = canvas as unknown as OffscreenCanvas;
       const out = new OffscreenCanvas(src.width, src.height);
@@ -1362,12 +1338,10 @@ export async function createDemo(
       (r, t) => {
         load.render(r, t);
         renderPass(r, scene, camera, sceneRT, true, fogColor.getHex(), 1);
-        rays?.render(r);
         renderPass(r, composite.quad, composite.quad.camera, null, true, 0, 1);
       },
       async (r) => {
         await compileInto(r, scene, camera, sceneRT);
-        await rays?.compile(r);
         await compileInto(r, composite.quad, composite.quad.camera, null);
         await load.compile(r);
       },
@@ -1467,7 +1441,6 @@ export async function createDemo(
     renderer.getDrawingBufferSize(size);
     sceneRT.setSize(size.x, size.y);
     bloom.resize(size.x, size.y);
-    rays?.resize(size.x, size.y);
     load.resize(size.x, size.y);
     composite.resize(w, h);
     const aspect = w / h;
@@ -1509,7 +1482,7 @@ export async function createDemo(
   );
   grass.layout();
   // Compile the rain, the lightning and the fire now, so the first storm or blast does not stall a frame.
-  const weatherMeshes = [rain.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), ...Object.values(toys.meshes), windLines.mesh, ...tornado.meshes, ...shafts.meshes];
+  const weatherMeshes = [rain.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), ...Object.values(toys.meshes), windLines.mesh, ...tornado.meshes];
   const shown = weatherMeshes.map((m) => m.visible);
   for (const m of weatherMeshes) m.visible = true;
   // A layer that fails here is compiled by its first drawing instead.
@@ -1580,9 +1553,6 @@ export async function createDemo(
     others,
     toys,
     tornado,
-    rays,
-    shafts,
-    sunDir: () => cycle.lightDir.value,
     gates,
     teleport(x, z, heading) {
       const far = Math.hypot(x - vehicle.x, z - vehicle.z) > 60;
@@ -1731,7 +1701,6 @@ export async function createDemo(
       bombs.dispose();
       toys.dispose();
       tornado.dispose();
-      shafts.dispose();
       friendBodies.dispose();
       balloon.dispose();
       explosions.dispose();
@@ -1745,7 +1714,6 @@ export async function createDemo(
       vehicle.dispose();
       sky.dispose();
       bloom.dispose();
-      rays?.dispose();
       composite.dispose();
       load.dispose();
       terrainMat.dispose();
