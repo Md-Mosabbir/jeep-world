@@ -113,7 +113,8 @@ export function createSky(cycle: DayCycle, haze: Node<'vec3'>, perlin: Texture) 
     const gaps = mix(seen, c3(0x54419a), cycle.stormy.mul(0.85).mul(smoothstep(0.02, 0.16, d.y)));
     return mix(gaps, heavy, cut(0.367, b).mul(smoothstep(0.02, 0.12, d.y)).mul(cycle.stormy));
   })();
-  domeMat.colorNode = mix(haze, storm, clear.max(cycle.stormy.mul(smoothstep(0.03, 0.16, positionWorldDirection.y))));
+  // Alpha 0: open sky, for the rays of light (rays.ts).
+  domeMat.outputNode = vec4(mix(haze, storm, clear.max(cycle.stormy.mul(smoothstep(0.03, 0.16, positionWorldDirection.y)))), 0) as unknown as Node<'vec4'>;
   const dome = new Mesh(new SphereGeometry(900, 32, 16), domeMat);
   dome.frustumCulled = false;
   dome.renderOrder = -1;

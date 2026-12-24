@@ -7,6 +7,7 @@ import {
   MeshBasicNodeMaterial,
   QuadMesh,
   Vector4,
+  type Node,
   type Texture,
 } from "three/webgpu";
 import {
@@ -30,6 +31,8 @@ export interface CompositeInputs {
   scene: Texture;
   bloom: Texture;
   minimap: Texture;
+  /** Rays of light (rays.ts), not on low. */
+  rays?: { texture: Texture; strength: Node<"float"> };
 }
 
 export function createComposite(inputs: CompositeInputs) {
@@ -44,8 +47,13 @@ export function createComposite(inputs: CompositeInputs) {
   const glow = uniform(0.22).setGroup(renderGroup);
   const u = screenUV;
 
-  let c = texture(inputs.scene, u).rgb;
+  let c = texture(inputs.scene, u).rgb as Node<"vec3">;
   c = c.add(texture(inputs.bloom, u).rgb.mul(glow));
+  if (inputs.rays) {
+    // Laid over like light, so bright parts are not burnt out.
+    const light = texture(inputs.rays.texture, u).rgb.mul(inputs.rays.strength);
+    c = c.add(light.mul(luminance(c).mul(0.6).oneMinus().max(0.25)));
+  }
   // Warm grade: a touch of gold in the mid-tones.
   const l = luminance(c);
   c = mix(c, c.mul(vec3(1.05, 1.0, 0.92)), smoothstep(0.05, 0.6, l).mul(0.25));
