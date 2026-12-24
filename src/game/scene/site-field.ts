@@ -9,7 +9,7 @@ import { mixColour } from '../world/biomes';
 import { axisAngle, rotate } from '../physics/math';
 import { blueprintSolids } from '../world/blueprint';
 import { CAVE, CAVE_CELL, ROOF, STRUCTURE_CELL, caveFloor, cavePoint, piecesOf, type Cave } from '../world/sites';
-import { PLANTS, type PlantSpec } from '../world/plants';
+import { PLANTS, type PlantKind, type PlantSpec } from '../world/plants';
 import { PIECES } from '../world/pieces';
 import { STRUCTURES, type StructureSpec } from '../world/structures';
 import { CHUNK_SIZE, type Chunk } from './chunks';
@@ -103,29 +103,35 @@ export class SiteField {
     for (const s of this.world.sites.structuresNear(x, z, STRUCTURE_CELL / 2)) {
       if (!mine(s)) continue;
       const { parts }: StructureSpec = STRUCTURES[s.kind];
-      if (parts.length) this.stand(own, s.kind, s.x, s.level, s.z, s.scale, s.yaw);
+      if (parts.length && !this.stand(own, s.kind, s.x, s.level, s.z, s.scale, s.yaw)) continue;
       for (const part of blueprintSolids(parts, [s.x, s.level, s.z], s.yaw, s.scale)) own.solids.push(this.addSolid(part));
       for (const p of piecesOf(s, this.world.seed)) {
-        this.stand(own, p.kind, p.x, s.level, p.z, p.scale, p.yaw);
+        if (!this.stand(own, p.kind, p.x, s.level, p.z, p.scale, p.yaw)) continue;
         for (const part of blueprintSolids(PIECES[p.kind], [p.x, s.level, p.z], p.yaw, p.scale)) own.solids.push(this.addSolid(part));
       }
       for (const p of (STRUCTURES[s.kind] as StructureSpec).plants ?? []) {
         const [dx, , dz] = rotate(axisAngle([0, 1, 0], s.yaw), [p.x, 0, p.z]);
-        const { solid, size = 1 }: PlantSpec = PLANTS[p.kind];
-        this.stand(own, p.kind, s.x + dx, s.level, s.z + dz, p.scale, p.yaw);
-        for (const part of blueprintSolids(solid ?? [], [s.x + dx, s.level, s.z + dz], p.yaw, p.scale * size))
-          own.solids.push(this.addSolid(part));
+        this.grow(own, p.kind, s.x + dx, s.level, s.z + dz, p.scale, p.yaw);
       }
     }
     for (const cave of this.world.sites.cavesNear(x, z, CAVE_CELL / 2)) if (mine(cave)) this.roof(own, cave);
   }
 
-  private stand(own: Owned, kind: keyof Kit['pools'], x: number, y: number, z: number, scale: number, yaw: number): void {
+  private stand(own: Owned, kind: keyof Kit['pools'], x: number, y: number, z: number, scale: number, yaw: number): boolean {
     const pool = this.kit.pools[kind];
     const slot = pool.alloc();
-    if (slot < 0) return;
+    // No room to show it: then it isn't there to bump into either.
+    if (slot < 0) return false;
     pool.set(slot, x, y, z, scale, yaw, y);
     own.slots.push([pool, slot]);
+    return true;
+  }
+
+  /** A plant or crystal, as solid as it is anywhere else. */
+  private grow(own: Owned, kind: PlantKind, x: number, y: number, z: number, scale: number, yaw: number): void {
+    const { solid, size = 1 }: PlantSpec = PLANTS[kind];
+    if (!this.stand(own, kind, x, y, z, scale, yaw) || !solid) return;
+    for (const part of blueprintSolids(solid, [x, y, z], yaw, scale * size)) own.solids.push(this.addSolid(part));
   }
 
   private roof(own: Owned, cave: Cave): void {
@@ -148,7 +154,7 @@ export class SiteField {
       const t = 0.04 + (0.92 * k) / 21;
       const mouth = k < 2 || k > 19;
       const [x, z] = cavePoint(cave, t, (k % 2 ? 1 : -1) * (mouth ? CAVE.reach + 1 : CAVE.half));
-      this.stand(own, k % 3 ? 'crystals' : 'roseCrystals', x, this.world.height(x, z), z, mouth ? 2 : 0.8 + 0.7 * hash2(k, Math.round(cave.x), 3), k * 1.7);
+      this.grow(own, k % 3 ? 'crystals' : 'roseCrystals', x, this.world.height(x, z), z, mouth ? 2 : 0.8 + 0.7 * hash2(k, Math.round(cave.x), 3), k * 1.7);
     }
   }
 

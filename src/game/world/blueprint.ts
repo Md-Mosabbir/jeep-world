@@ -7,6 +7,7 @@ import { axisAngle, mul, rotate, type Quat, type V3 } from '../physics/math';
 import type { Solid } from '../physics/physics-world';
 import { Builder, at } from '../scene/builder';
 import { linear } from '../scene/palette';
+import { TOWN_SOLIDS } from './solids';
 import { painted, type Paint, type Town, type TownPiece } from '../scene/town';
 
 interface Common {
@@ -65,17 +66,36 @@ export function blueprintGeometry(parts: Blueprint, town: Town | null = null): B
 const turnOf = ([x, y, z]: V3): Quat =>
   mul(mul(axisAngle([1, 0, 0], x), axisAngle([0, 1, 0], y)), axisAngle([0, 0, 1], z));
 
+/** How high a part reaches, and how far from the middle at its foot. For upright parts. */
+export const topOf = (p: Part) => p.at[1] + ('box' in p ? p.box[1] : p.drum.height) / 2;
+export const footOf = (parts: Blueprint) =>
+  parts.reduce((far, p) => ('piece' in p ? far : Math.max(far, Math.hypot(p.at[0], p.at[2]) + ('box' in p ? Math.hypot(p.box[0], p.box[2]) / 2 : p.drum.bottom))), 0);
+
+/** The town pieces that are solid by themselves, as plain parts. */
+const pieceParts = (p: KitPart): Part[] => {
+  const k = typeof p.scale === 'number' ? p.scale : p.scale[1];
+  const yaw = p.yaw ?? 0;
+  return (TOWN_SOLIDS[p.piece] ?? []).map(s => {
+    const o = rotate(axisAngle([0, 1, 0], yaw), s.at);
+    const at: V3 = [p.at[0] + o[0] * k, p.at[1] + o[1] * k, p.at[2] + o[2] * k];
+    return 'box' in s
+      ? { ...s, at, turn: [0, yaw, 0], box: s.box.map(v => v * k) as V3 }
+      : { ...s, at, drum: { ...s.drum, bottom: s.drum.bottom * k, top: s.drum.top * k, height: s.drum.height * k } };
+  });
+};
+
 /** The collision shapes of a structure standing at `where`, turned by `yaw`, at `scale`. */
 export function blueprintSolids(parts: Blueprint, where: V3, yaw: number, scale = 1): Solid[] {
   const face = axisAngle([0, 1, 0], yaw);
   return parts
-    .filter((p): p is Part => !('piece' in p) && p.solid !== false)
+    .flatMap(p => ('piece' in p ? pieceParts(p) : p.solid === false ? [] : [p]))
     .map((p): Solid => {
       const o = rotate(face, p.at);
       const place: V3 = [where[0] + o[0] * scale, where[1] + o[1] * scale, where[2] + o[2] * scale];
       const turn = mul(face, turnOf(p.turn ?? [0, 0, 0]));
       if ('box' in p) return { kind: 'box', at: place, half: p.box.map(v => (v / 2) * scale) as V3, turn };
       const { bottom, top, height, sides } = p.drum;
+      if (bottom === top && sides > 5) return { kind: 'post', at: place, radius: top * scale, half: (height / 2) * scale, turn };
       const points: number[] = [];
       for (const [r, y] of [[bottom, -height / 2], [top, height / 2]] as const)
         for (let i = 0; i < sides; i++) {
