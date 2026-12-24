@@ -3,6 +3,7 @@
  * THIRD_PARTY_NOTICES.md), packed by tools/plants/build.mjs: plants.bin holds
  * the shapes, plants.webp the textures, one square a layer.
  */
+import { soften } from './soften';
 import { BufferAttribute, BufferGeometry, DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace } from 'three/webgpu';
 
 import { readTown, type Town } from './town';
@@ -32,6 +33,27 @@ interface Entry {
   at: [number, number, number, number, number];
 }
 
+/** The ones that come with hard edges: their curves are made smooth up to this many degrees, and what is left is rounded off. */
+const SOFTER: Partial<Record<ModelName, number>> = {
+  crystalFan: 40, crystalRose: 40, crystalShards: 40, columns: 50, columnsWide: 50, cactus: 65, pillar: 70,
+  rock1: 82, rock2: 82, rock3: 82, sandstone1: 82, sandstone2: 82, sandstone3: 82,
+};
+
+function softer(g: BufferGeometry, smooth: number): BufferGeometry {
+  const apart = g.toNonIndexed();
+  const pos = [...apart.getAttribute('position').array];
+  const s = soften({ pos, col: pos }, { smooth });
+  const out = new BufferGeometry();
+  out.setAttribute('position', new BufferAttribute(new Float32Array(s.pos), 3));
+  out.setAttribute('normal', new BufferAttribute(new Float32Array(s.normal), 3));
+  for (const [name, items] of [['uv', 2], ['layer', 1]] as const) {
+    const old = apart.getAttribute(name).array;
+    out.setAttribute(name, new BufferAttribute(new Float32Array(s.from.flatMap(f => [...old.slice(f * items, (f + 1) * items)])), items));
+  }
+  out.setIndex(s.from.map((_, i) => i));
+  return out;
+}
+
 const scaled = (from: Int16Array | Int8Array, k: number) => Float32Array.from(from, v => v * k);
 
 export function readShapes(file: ArrayBuffer): Record<ModelName, BufferGeometry> {
@@ -48,8 +70,8 @@ export function readShapes(file: ArrayBuffer): Record<ModelName, BufferGeometry>
     add('normal', scaled(new Int8Array(file, body + at[2], n * 3), 1 / 127), 3);
     add('layer', Float32Array.from(new Uint8Array(file, body + at[3], n)), 1);
     g.setIndex(new BufferAttribute(new Uint16Array(file, body + at[4], indices).slice(), 1));
-    g.computeBoundingSphere();
-    out[name] = g;
+    out[name] = name in SOFTER ? softer(g, SOFTER[name]!) : g;
+    out[name].computeBoundingSphere();
   }
   return out;
 }

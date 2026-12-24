@@ -6,7 +6,6 @@
  * Worker and in Node). If the file cannot be loaded, plain cylinders stand in.
  * The body is built in code (jeepbody.ts).
  */
-import { soften } from "./soften";
 import { wetCoat, type WetLook } from "./wet";
 import {
   BufferAttribute,
@@ -71,21 +70,6 @@ interface Part {
   geo: BufferGeometry;
 }
 
-/** Its edges rounded, as on everything else (soften.ts); the fourth number of each colour is kept. */
-function rounded(g: BufferGeometry): BufferGeometry {
-  const col = g.getAttribute("color");
-  const rgb: number[] = [];
-  for (let i = 0; i < col.count; i++) rgb.push(col.getX(i), col.getY(i), col.getZ(i));
-  const s = soften({ pos: [...g.getAttribute("position").array], col: rgb });
-  const out = new BufferGeometry();
-  out.setAttribute("position", new BufferAttribute(new Float32Array(s.pos), 3));
-  out.setAttribute("normal", new BufferAttribute(new Float32Array(s.normal), 3));
-  out.setAttribute("color", new BufferAttribute(new Float32Array(s.from.flatMap((f, i) => [s.col[i * 3]!, s.col[i * 3 + 1]!, s.col[i * 3 + 2]!, col.getW(f)])), 4));
-  out.computeBoundingSphere();
-  g.dispose();
-  return out;
-}
-
 export function parseJeep(buf: ArrayBuffer): Part[] {
   const dv = new DataView(buf);
   const magic = String.fromCharCode(
@@ -134,7 +118,7 @@ export function parseJeep(buf: ArrayBuffer): Part[] {
     geo.setAttribute("normal", new BufferAttribute(nor, 3));
     geo.setAttribute("color", new BufferAttribute(col, 4));
     geo.computeBoundingSphere();
-    parts.push({ name, t, geo: rounded(geo) });
+    parts.push({ name, t, geo });
   }
   return parts;
 }

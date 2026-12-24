@@ -18,8 +18,8 @@ export interface Softened extends Soup {
 
 type V = readonly [number, number, number];
 
-/** Sides that meet at less than this turn into each other smoothly (52 degrees: a drum of seven sides or more is round). */
-const SMOOTH = Math.cos((52.5 * Math.PI) / 180);
+/** Sides that meet at less than this many degrees turn into each other smoothly: a drum of seven sides or more is round. */
+const SMOOTH = 52.5;
 /** Width of a cut edge: this share of the shortest edge beside it, up to MOST metres, and none at all under LEAST. */
 const SHARE = 0.17;
 const MOST = 0.3;
@@ -44,7 +44,8 @@ interface Side {
   from: number;
 }
 
-export function soften({ pos, col }: Soup, bevel = true): Softened {
+export function soften({ pos, col }: Soup, { bevel = true, smooth = SMOOTH } = {}): Softened {
+  const crease = Math.cos((smooth * Math.PI) / 180);
   const count = pos.length / 9;
   // Corners in the same place are one corner.
   const ids = new Map<string, number>();
@@ -90,7 +91,7 @@ export function soften({ pos, col }: Soup, bevel = true): Softened {
   for (let h = 0; h < count * 3; h++) {
     if (!real[tri(h)]) continue;
     const o = (other[h] = across(h));
-    if (o >= 0 && dot(flat[tri(h)]!, flat[tri(o)]!) < SMOOTH) hard[h] = 1;
+    if (o >= 0 && dot(flat[tri(h)]!, flat[tri(o)]!) < crease) hard[h] = 1;
   }
   // How wide each corner may be cut: never past the middle of what is around it.
   const width = new Float64Array(points.length).fill(bevel ? MOST : 0);

@@ -37,27 +37,27 @@ const SHAPES: Record<BombKind, (b: Builder) => void> = {
       b.add(new BoxGeometry(0.82, 0.36, 0.02), at(...face(0, 0, 0.465, 0)), CREAM);
       for (const [x, y, w, h, lean] of LETTERS) b.add(new BoxGeometry(w, h, 0.02), at(...face(x, y, 0.48, lean)), DARK);
     }
-    b.add(new CylinderGeometry(0.025, 0.025, 0.3, 5), at(0.1, 1.05, 0, 0, 0, -0.5), CREAM);
+    b.add(new CylinderGeometry(0.025, 0.025, 0.3, 9), at(0.1, 1.05, 0, 0, 0, -0.5), CREAM);
     b.add(new BoxGeometry(0.08, 0.08, 0.08), at(0.17, 1.2, 0), YELLOW, { glow: 1 });
   },
   barrel(b) {
-    b.add(new CylinderGeometry(0.4, 0.4, 1.1, 14), at(0, 0.57, 0), c(0xe8622a), { top: DARK });
-    for (const y of [0.05, 0.4, 0.75, 1.1]) b.add(new CylinderGeometry(0.43, 0.43, 0.06, 14), at(0, y, 0), DARK);
-    b.add(new CylinderGeometry(0.415, 0.415, 0.24, 14), at(0, 0.575, 0), YELLOW);
-    b.add(new CylinderGeometry(0.07, 0.07, 0.08, 8), at(0.2, 1.17, 0), YELLOW);
+    b.add(new CylinderGeometry(0.4, 0.4, 1.1, 26), at(0, 0.57, 0), c(0xe8622a), { top: DARK });
+    for (const y of [0.05, 0.4, 0.75, 1.1]) b.add(new CylinderGeometry(0.43, 0.43, 0.06, 26), at(0, y, 0), DARK);
+    b.add(new CylinderGeometry(0.415, 0.415, 0.24, 26), at(0, 0.575, 0), YELLOW);
+    b.add(new CylinderGeometry(0.07, 0.07, 0.08, 14), at(0.2, 1.17, 0), YELLOW);
   },
   mine(b) {
-    b.add(new CylinderGeometry(0.62, 0.75, 0.16, 16), at(0, 0.08, 0), DARK, { top: c(0x4a4048) });
-    b.add(new CylinderGeometry(0.5, 0.5, 0.05, 16), at(0, 0.18, 0), YELLOW);
-    b.add(new CylinderGeometry(0.24, 0.32, 0.16, 12), at(0, 0.26, 0), RED, { glow: 1 });
+    b.add(new CylinderGeometry(0.62, 0.75, 0.16, 26), at(0, 0.08, 0), DARK, { top: c(0x4a4048) });
+    b.add(new CylinderGeometry(0.5, 0.5, 0.05, 26), at(0, 0.18, 0), YELLOW);
+    b.add(new CylinderGeometry(0.24, 0.32, 0.16, 22), at(0, 0.26, 0), RED, { glow: 1 });
   },
   fireworks(b) {
     crate(b, c(0x2f6fb0), c(0x1d3f78));
     [0xff5d8f, 0xffd166, 0x6ee7b7, 0xc792ea].forEach((hex, i) => {
       const x = i % 2 ? 0.2 : -0.2;
       const z = i < 2 ? 0.2 : -0.2;
-      b.add(new CylinderGeometry(0.1, 0.1, 0.45, 8), at(x, 1.05, z), c(hex));
-      b.add(new CylinderGeometry(0.005, 0.15, 0.2, 8), at(x, 1.36, z), CREAM);
+      b.add(new CylinderGeometry(0.1, 0.1, 0.45, 14), at(x, 1.05, z), c(hex));
+      b.add(new CylinderGeometry(0.005, 0.15, 0.2, 14), at(x, 1.36, z), CREAM);
     });
   },
 };

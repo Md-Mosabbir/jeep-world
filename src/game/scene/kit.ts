@@ -148,21 +148,21 @@ export function fenceGeometry(): BufferGeometry {
 /** A fallen log lying along x, with pale cut ends, and a short branch stub. */
 export function logGeometry(): BufferGeometry {
   const b = new Builder();
-  const g = new CylinderGeometry(0.28, 0.32, 2.6, 7);
+  const g = new CylinderGeometry(0.28, 0.32, 2.6, 14);
   b.add(g, at(0, 0.22, 0, 0, 0, Math.PI / 2), WOOD_DARK, { top: WOOD_CUT });
   // The cut faces point along x after the turn; paint them by hand.
   b.add(
-    new CylinderGeometry(0.27, 0.27, 0.02, 7),
+    new CylinderGeometry(0.27, 0.27, 0.02, 14),
     at(1.3, 0.22, 0, 0, 0, Math.PI / 2),
     WOOD_CUT,
   );
   b.add(
-    new CylinderGeometry(0.31, 0.31, 0.02, 7),
+    new CylinderGeometry(0.31, 0.31, 0.02, 14),
     at(-1.3, 0.22, 0, 0, 0, Math.PI / 2),
     WOOD_CUT,
   );
   b.add(
-    new CylinderGeometry(0.05, 0.08, 0.5, 5),
+    new CylinderGeometry(0.05, 0.08, 0.5, 9),
     at(0.3, 0.55, 0.1, 0.5, 0, -0.3),
     WOOD_DARK,
   );
@@ -172,7 +172,7 @@ export function logGeometry(): BufferGeometry {
 /** A tree stump with a few roots and a pale top. */
 export function stumpGeometry(): BufferGeometry {
   const b = new Builder();
-  b.add(new CylinderGeometry(0.38, 0.48, 1.0, 8), at(0, 0.05, 0), WOOD_DARK, {
+  b.add(new CylinderGeometry(0.38, 0.48, 1.0, 14), at(0, 0.05, 0), WOOD_DARK, {
     top: WOOD_CUT,
   });
   for (let i = 0; i < 4; i++) {
@@ -197,12 +197,12 @@ export function stumpGeometry(): BufferGeometry {
 export function hayGeometry(): BufferGeometry {
   const b = new Builder();
   b.add(
-    new CylinderGeometry(0.75, 0.75, 1.4, 12),
+    new CylinderGeometry(0.75, 0.75, 1.4, 22),
     at(0, 0.68, 0, Math.PI / 2, 0.3, 0),
     HAY,
     { top: HAY_END },
   );
-  b.add(new CylinderGeometry(0.72, 0.72, 1.35, 12), at(1.9, 0.6, 0.6), HAY, {
+  b.add(new CylinderGeometry(0.72, 0.72, 1.35, 22), at(1.9, 0.6, 0.6), HAY, {
     top: HAY_END,
   });
   return b.build();
@@ -248,13 +248,13 @@ export function campGeometry(): BufferGeometry {
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2;
     b.add(
-      new CylinderGeometry(0.06, 0.07, 0.9, 5),
+      new CylinderGeometry(0.06, 0.07, 0.9, 9),
       at(fx + Math.cos(a) * 0.15, 0.2, fz + Math.sin(a) * 0.15, 0, -a, 1.1),
       WOOD_DARK,
     );
   }
   b.add(
-    new IcosahedronGeometry(0.28, 0),
+    new IcosahedronGeometry(0.28, 2),
     at(fx, 0.12, fz, 0, 0, 0, 1, 0.6, 1),
     EMBER,
     { glow: 1 },
@@ -262,7 +262,7 @@ export function campGeometry(): BufferGeometry {
   // Firewood stack and a crate.
   for (let i = 0; i < 5; i++)
     b.add(
-      new CylinderGeometry(0.11, 0.11, 1.1, 6),
+      new CylinderGeometry(0.11, 0.11, 1.1, 10),
       at(
         -1.9,
         0.12 + (i > 2 ? 0.2 : 0),
@@ -283,7 +283,7 @@ export function campGeometry(): BufferGeometry {
 /** A lamp post: dark iron, a crossbar, a lantern that glows at night. */
 export function lampGeometry(): BufferGeometry {
   const b = new Builder();
-  b.add(new CylinderGeometry(0.07, 0.1, 3.8, 6), at(0, 1.4, 0), IRON);
+  b.add(new CylinderGeometry(0.07, 0.1, 3.8, 10), at(0, 1.4, 0), IRON);
   b.add(new BoxGeometry(0.07, 0.07, 0.8), at(0, 3.2, 0.35), IRON);
   b.add(new BoxGeometry(0.34, 0.42, 0.34), at(0, 2.88, 0.7), LAMP, { glow: 1 });
   b.add(
@@ -343,8 +343,8 @@ export const WINDMILL_HUB = [0, 6.1, 1.75] as const;
 /** A little windmill: a tapered round tower, a red cap, four sails that turn. */
 export function windmillGeometry(): BufferGeometry {
   const b = new Builder();
-  b.add(new CylinderGeometry(0.95, 1.35, 6.6, 10), at(0, 2.5, 0), WALL);
-  b.add(new ConeGeometry(1.25, 1.6, 10), at(0, 6.6, 0), ROOF);
+  b.add(new CylinderGeometry(0.95, 1.35, 6.6, 18), at(0, 2.5, 0), WALL);
+  b.add(new ConeGeometry(1.25, 1.6, 18), at(0, 6.6, 0), ROOF);
   b.add(new BoxGeometry(0.6, 1.0, 0.1), at(0, 0.5, 1.25, -0.08), WOOD_DARK);
   b.add(
     new BoxGeometry(0.4, 0.5, 0.1),
@@ -353,7 +353,7 @@ export function windmillGeometry(): BufferGeometry {
   );
   const [hx, hy, hz] = WINDMILL_HUB;
   b.add(
-    new CylinderGeometry(0.22, 0.22, 0.5, 8),
+    new CylinderGeometry(0.22, 0.22, 0.5, 14),
     at(hx, hy, hz, Math.PI / 2),
     WOOD_DARK,
     { spin: 1 },
@@ -478,7 +478,7 @@ export function conesGeometry(): BufferGeometry {
     const fallen = i === 3;
     b.add(new BoxGeometry(0.46, 0.05, 0.46), at(x, 0.025, z), CONE);
     b.add(
-      new ConeGeometry(0.17, 0.6, 8),
+      new ConeGeometry(0.17, 0.6, 14),
       at(
         x,
         fallen ? 0.17 : 0.33,
@@ -490,7 +490,7 @@ export function conesGeometry(): BufferGeometry {
       CONE,
     );
     b.add(
-      new CylinderGeometry(0.105, 0.125, 0.09, 8),
+      new CylinderGeometry(0.105, 0.125, 0.09, 14),
       at(
         x,
         fallen ? 0.17 : 0.32,
@@ -514,7 +514,7 @@ export function outhouseGeometry(): BufferGeometry {
   b.add(new BoxGeometry(1.5, 0.1, 1.5), at(0, 2.22, 0, 0.12), ROOF);
   b.add(new BoxGeometry(0.8, 1.7, 0.05), at(0, 0.9, 0.62), WOOD_DARK);
   b.add(
-    new TorusGeometry(0.11, 0.035, 4, 10, Math.PI * 1.3),
+    new TorusGeometry(0.11, 0.035, 8, 16, Math.PI * 1.3),
     at(0, 1.5, 0.65, 0, 0, 0.6),
     MOON,
     { glow: 1 },
@@ -528,7 +528,7 @@ export function lanternsGeometry(): BufferGeometry {
   const b = new Builder();
   const span = 6;
   for (const x of [-span / 2, span / 2])
-    b.add(new CylinderGeometry(0.07, 0.09, 4.2, 6), at(x, 1.2, 0), WOOD_DARK);
+    b.add(new CylinderGeometry(0.07, 0.09, 4.2, 10), at(x, 1.2, 0), WOOD_DARK);
   const n = 7;
   for (let i = 0; i < n; i++) {
     const t = (i + 1) / (n + 1);
@@ -543,7 +543,7 @@ export function lanternsGeometry(): BufferGeometry {
       );
     b.add(new BoxGeometry(0.02, 0.18, 0.02), at(x, y + 0.08, 0), IRON);
     b.add(
-      new SphereGeometry(0.16, 8, 6),
+      new SphereGeometry(0.16, 14, 9),
       at(x, y - 0.1, 0, 0, 0, 0, 1, 1.3, 1),
       LANTERNS[i % LANTERNS.length]!,
       { glow: 1 },
@@ -577,7 +577,7 @@ export function standGeometry(): BufferGeometry {
     );
   // The sign: a giant cookie with chips.
   b.add(
-    new CylinderGeometry(0.55, 0.55, 0.12, 12),
+    new CylinderGeometry(0.55, 0.55, 0.12, 22),
     at(0, 3.0, -0.45, Math.PI / 2),
     COOKIE,
     { top: COOKIE },
@@ -595,7 +595,7 @@ export function standGeometry(): BufferGeometry {
   // A plate of cookies on the counter.
   for (let i = 0; i < 4; i++)
     b.add(
-      new CylinderGeometry(0.11, 0.11, 0.04, 8),
+      new CylinderGeometry(0.11, 0.11, 0.04, 14),
       at(-0.5 + i * 0.3, 1.1 + (i === 1 ? 0.04 : 0), 0.1),
       COOKIE,
     );
@@ -610,12 +610,12 @@ export const TURBINE_HUB = [0, 24, 1.9] as const;
 /** A wind turbine: tapered white tower, nacelle, three long blades that turn with the wind. */
 export function turbineGeometry(): BufferGeometry {
   const b = new Builder();
-  b.add(new CylinderGeometry(0.5, 0.95, 24, 12), at(0, 12, 0), TURBINE);
-  b.add(new CylinderGeometry(1.4, 1.6, 0.5, 12), at(0, 0.1, 0), CONCRETE_DARK);
+  b.add(new CylinderGeometry(0.5, 0.95, 24, 22), at(0, 12, 0), TURBINE);
+  b.add(new CylinderGeometry(1.4, 1.6, 0.5, 22), at(0, 0.1, 0), CONCRETE_DARK);
   b.add(new BoxGeometry(1.2, 1.2, 3.2), at(0, 24, 0.1), TURBINE_SHADE);
   const [hx, hy, hz] = TURBINE_HUB;
   b.add(
-    new ConeGeometry(0.55, 1.0, 10),
+    new ConeGeometry(0.55, 1.0, 18),
     at(hx, hy, hz + 0.25, Math.PI / 2),
     TURBINE,
     { spin: 1 },
@@ -672,18 +672,18 @@ export function lighthouseGeometry(): BufferGeometry {
     const r0 = 1.75 - (i / bands) * 0.6;
     const r1 = 1.75 - ((i + 1) / bands) * 0.6;
     b.add(
-      new CylinderGeometry(r1, r0, 3, 14),
+      new CylinderGeometry(r1, r0, 3, 26),
       at(0, 1.5 + i * 3, 0),
       i % 2 ? WHITE : STRIPE,
     );
   }
   b.add(new BoxGeometry(0.8, 1.5, 0.2), at(0, 0.75, 1.72), WOOD_DARK);
-  b.add(new CylinderGeometry(1.6, 1.6, 0.25, 14), at(0, 12.2, 0), IRON);
-  b.add(new CylinderGeometry(0.85, 0.85, 1.5, 10), at(0, LANTERN_Y, 0), LAMP, {
+  b.add(new CylinderGeometry(1.6, 1.6, 0.25, 26), at(0, 12.2, 0), IRON);
+  b.add(new CylinderGeometry(0.85, 0.85, 1.5, 18), at(0, LANTERN_Y, 0), LAMP, {
     glow: 1,
   });
-  b.add(new ConeGeometry(1.15, 1.2, 14), at(0, 14.5, 0), STRIPE);
-  b.add(new SphereGeometry(0.18, 8, 6), at(0, 15.2, 0), IRON);
+  b.add(new ConeGeometry(1.15, 1.2, 26), at(0, 14.5, 0), STRIPE);
+  b.add(new SphereGeometry(0.18, 14, 9), at(0, 15.2, 0), IRON);
   return b.build();
 }
 
@@ -778,7 +778,7 @@ export function gantryGeometry(): BufferGeometry {
   const b = new Builder();
   for (const x of [-5.8, 5.8]) {
     // Long enough to reach the ground beside the road where it falls away.
-    b.add(new CylinderGeometry(0.16, 0.22, 9.4, 8), at(x, 1.7, 0), STEEL);
+    b.add(new CylinderGeometry(0.16, 0.22, 9.4, 14), at(x, 1.7, 0), STEEL);
   }
   b.add(new BoxGeometry(12, 0.4, 0.4), at(0, 6.1, 0), STEEL);
   // The camera: a box hanging under the beam, lens towards oncoming cars.
@@ -789,7 +789,7 @@ export function gantryGeometry(): BufferGeometry {
     BAND,
   );
   b.add(
-    new CylinderGeometry(0.14, 0.14, 0.12, 10),
+    new CylinderGeometry(0.14, 0.14, 0.12, 18),
     at(
       SPEEDCAM_LENS[0],
       SPEEDCAM_LENS[1],
@@ -806,7 +806,7 @@ export function gantryGeometry(): BufferGeometry {
     at(sx, sy, -0.24, Math.PI / 2),
     SIGN,
   );
-  b.add(new TorusGeometry(0.54, 0.07, 4, 24), at(sx, sy, -0.29), STRIPE);
+  b.add(new TorusGeometry(0.54, 0.07, 8, 28), at(sx, sy, -0.29), STRIPE);
   digit(b, 6, sx + 0.17, sy, -0.29, 0.42, INK);
   digit(b, 0, sx - 0.17, sy, -0.29, 0.42, INK);
   return b.build();

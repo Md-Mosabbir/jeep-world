@@ -62,7 +62,7 @@ export function blueprintGeometry(parts: Blueprint, town: Town | null = null): B
         ? new IcosahedronGeometry(1, p.fine ? 4 : 2).scale(...p.ball)
         : 'box' in p
         ? new BoxGeometry(...p.box)
-        : new CylinderGeometry(p.drum.top, p.drum.bottom, p.drum.height, p.drum.sides);
+        : new CylinderGeometry(p.drum.top, p.drum.bottom, p.drum.height, p.drum.sides < 9 ? p.drum.sides : p.drum.sides < 20 ? p.drum.sides * 2 : p.drum.sides);
     b.add(g, at(...p.at, ...(p.turn ?? [0, 0, 0])), linear(p.colour), {
       ...(p.top === undefined ? {} : { top: linear(p.top) }),
       glow: p.glow ?? 0,
