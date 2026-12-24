@@ -118,10 +118,10 @@ const STOPS: [number, Preset][] = [
   [1, DAY],
 ];
 
-/** The sky while a tornado is near: Bruno Simon's storm colours (Tornado.js); the sky's own two are ours. */
+/** The sky while a tornado is near: Bruno Simon's storm colours (Tornado.js), his fog darker; the sky's own two are ours. */
 const STORM = {
-  light: linear(0xff4141).map(v => v * 1.35), shadow: linear(0x4e009c), fog: linear(0x3e53ff), fogB: linear(0xff4ce4),
-  skyTop: linear(0x2a1f6e), horizon: linear(0xb04fc8),
+  light: linear(0xff4141).map(v => v * 1.35), shadow: linear(0x4e009c), fog: linear(0x3e53ff).map(v => v * 0.45), fogB: linear(0xff4ce4).map(v => v * 0.34),
+  skyTop: linear(0x1a1348), horizon: linear(0x6a2f8e),
 };
 
 /** One full day, in seconds (his is four minutes too). */
@@ -194,6 +194,8 @@ export class DayCycle {
 
   /** 0..1: how much of the tornado's storm sky is over us. */
   storm = 0;
+  /** The same, for the sky's painter. */
+  readonly stormy = uniform(0).setGroup(renderGroup);
 
   /** The air of the land around, over the time of day's; null in lands that have none of their own. */
   place: Air | null = null;
@@ -265,6 +267,7 @@ export class DayCycle {
     this.night.value = Math.max(mixN(A.night, B.night), dark);
     this.sunDisc.value = mixN(A.sunDisc, B.sunDisc) * (1 - dark);
     if (this.overcast > 0 || this.flash > 0) this.weather(k);
+    this.stormy.value = this.storm;
     if (this.storm > 0) this.brew(this.storm, k);
     const s = this.state;
     s.progress = p;
@@ -287,10 +290,10 @@ export class DayCycle {
   /** The storm sky, over everything else. */
   private brew(amount: number, k: number): void {
     const to = (v: Vector3, c: readonly number[], share: number, by = 1) => v.lerp(tmp.set(c[0]! * by, c[1]! * by, c[2]! * by), share);
-    to(this.fog.value, STORM.fog, amount * 0.7);
-    to(this.fogB.value, STORM.fogB, amount * 0.6);
+    to(this.fog.value, STORM.fog, amount * 0.85);
+    to(this.fogB.value, STORM.fogB, amount * 0.82);
     to(this.skyTop.value, STORM.skyTop, amount * 0.8);
-    to(this.horizon.value, STORM.horizon, amount * 0.65);
+    to(this.horizon.value, STORM.horizon, amount * 0.85);
     to(this.shadow.value, STORM.shadow, amount * 0.4);
     // Not all the way to his red, or the land loses its own colours.
     to(this.light.value, STORM.light, amount * 0.22, k);

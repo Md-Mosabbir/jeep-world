@@ -5,12 +5,12 @@
  * of his colours. Round it, after Too Close (MIT-0): it leans the way it will
  * turn (src/storm/path.ts), farm things go round in it
  * (src/views/land/debris.ts), and a line of broken strokes on the ground shows
- * where it takes you (src/views/storm/ring.ts). The puffs of dust at its foot,
- * and streaks in the colours of the land, are ours.
+ * where it takes you (src/views/storm/ring.ts). Its dust and the storm cloud it
+ * hangs from are in tornado-smoke.ts. Streaks in the colours of the land are ours.
  *
  * With no tornado about, nothing here is drawn or worked out.
  */
-import { BoxGeometry, Color, CylinderGeometry, DoubleSide, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, Quaternion, Euler, Vector3, type Group, type Node, type Texture } from 'three/webgpu';
+import { BoxGeometry, Color, CylinderGeometry, DoubleSide, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, Quaternion, Euler, Vector3, type Vector4, type Group, type Node, type Texture } from 'three/webgpu';
 import { Fn, PI, atan, attribute, cos, max, mix, positionLocal, renderGroup, sin, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 
 import { defaultMaterial, type ShadingContext } from '../scene/foliage';
@@ -20,6 +20,7 @@ import type { PhysicsWorld } from '../physics/physics-world';
 import { BIOMES, type Biome } from '../world/biomes';
 import { GRAB, HEIGHT, LIFE, NOTICED, PACE, PULL, leanShare, momentOf, nearestTornado, radiusAt, type Moment, type Track } from '../world/tornado';
 import { TornadoGrip, type Flyer, type GripEvent } from './tornado-grip';
+import { TornadoSmoke, bend, type Whirl } from './tornado-smoke';
 import { LOOT } from './tornado-shapes';
 
 /** Its streaks in each land. The meadow's red is his. */
@@ -28,7 +29,6 @@ const STREAKS: Record<Biome, number> = {
   hollow: 0xb06bff, ember: 0xff3d22, cinder: 0xff6a1f, cloudsea: 0xffd45c, hayfield: 0xffc22e, hushwood: 0xcfd8ff,
 };
 const GLOW = 1.75;
-const PUFFS = 46;
 const STROKES = 30;
 /** The storm sky is full this near (m), and gone this far. */
 const SKY = [130, 520] as const;
@@ -81,11 +81,12 @@ export class Tornado {
   private readonly time = uniform(0).setGroup(renderGroup);
   private readonly shown = uniform(0).setGroup(renderGroup);
   private readonly streak = uniform(new Color(0xff544d)).setGroup(renderGroup);
-  private readonly dust = uniform(new Color(0xffffff)).setGroup(renderGroup);
   private readonly lean = uniform(new Vector3()).setGroup(renderGroup);
   private readonly heat = uniform(1).setGroup(renderGroup);
+  /** Lightning lights the cloud from inside, 0..1. */
+  readonly flash = uniform(0).setGroup(renderGroup);
   private readonly funnel: Mesh;
-  private readonly puffs: InstancedMesh;
+  private readonly smoke: TornadoSmoke;
   private readonly strokes: InstancedMesh;
   private readonly loot: InstancedMesh[];
 
@@ -98,21 +99,21 @@ export class Tornado {
     perlin: Texture,
     fogColor: Node<'vec3'>,
     fogFactor: Node<'float'>,
-    /** Share of the flying things and puffs that are drawn. */
-    private readonly plenty: number,
+    /** Share of the flying things that are drawn; below 1 the cloud and dust have fewer sheets, too. */
+    plenty: number,
     onGrip: (e: GripEvent) => void,
   ) {
     this.grip = new TornadoGrip(physics, jeep, land, onGrip);
-    this.funnel = this.makeFunnel(perlin, fogColor, fogFactor);
-    const smoke = defaultMaterial(shading, { colorNode: this.dust as unknown as Node<'vec3'>, lightBounce: false });
-    this.puffs = this.many(new IcosahedronGeometry(1, 3), smoke, Math.round(PUFFS * plenty));
+    const whirl = { time: this.time, shown: this.shown, lean: this.lean, streak: this.streak, flash: this.flash, perlin, fogColor, fogFactor } as unknown as Whirl;
+    this.funnel = this.makeFunnel(whirl, perlin, fogColor, fogFactor);
+    this.smoke = new TornadoSmoke(whirl, plenty < 1);
     const line = new MeshBasicNodeMaterial();
     line.fog = false;
     line.colorNode = this.streak.mul(this.heat) as unknown as Node<'vec3'>;
     this.strokes = this.many(new BoxGeometry(0.55, 0.1, 1), line, STROKES);
     const material = defaultMaterial(shading, { colorNode: attribute('color', 'vec3') as unknown as Node<'vec3'>, lightBounce: false });
     this.loot = LOOT.map(({ count, shape }) => this.many(shape(), material, Math.max(1, Math.round(count * plenty))));
-    this.meshes = [this.funnel, this.puffs, this.strokes, ...this.loot];
+    this.meshes = [...this.smoke.meshes, this.funnel, this.strokes, ...this.loot];
     for (const m of this.meshes) {
       m.frustumCulled = false;
       m.visible = false;
@@ -125,7 +126,7 @@ export class Tornado {
     return new InstancedMesh(g, material, count);
   }
 
-  private makeFunnel(perlin: Texture, fogColor: Node<'vec3'>, fogFactor: Node<'float'>): Mesh {
+  private makeFunnel(whirl: Whirl, perlin: Texture, fogColor: Node<'vec3'>, fogFactor: Node<'float'>): Mesh {
     const shape = new CylinderGeometry(1, 1, 1, 48, 28, true).translate(0, 0.5, 0);
     const m = new MeshBasicNodeMaterial({ transparent: true, side: DoubleSide, depthWrite: true });
     m.fog = false;
@@ -139,9 +140,8 @@ export class Tornado {
       r.addAssign(sin(y.sub(t.mul(2)).mul(20).add(a.mul(2))).mul(0.045));
       const wide = r.mul(38);
       // It leans, and sways a little on the way up.
-      const share = y.pow(1.4);
-      const sway = vec2(sin(y.mul(5).sub(this.time.mul(1.3))), cos(y.mul(4).sub(this.time.mul(1.1)))).mul(y.mul(3.2));
-      return vec3(cos(a).mul(wide).add(this.lean.x.mul(share)).add(sway.x), y.mul(HEIGHT), sin(a).mul(wide).add(this.lean.z.mul(share)).add(sway.y));
+      const off = bend(whirl, y as unknown as Node<'float'>);
+      return vec3(cos(a).mul(wide).add(off.x), y.mul(HEIGHT), sin(a).mul(wide).add(off.y));
     })() as unknown as Node<'vec3'>;
     m.outputNode = Fn(() => {
       const n = (speed: number, across: number, along: number, off: number) =>
@@ -249,13 +249,20 @@ export class Tornado {
     const close = Math.max(0, 1 - Math.max(0, this.distance - GRAB) / (PULL - GRAB));
     this.heat.value = 1.1 + 2.4 * close * close;
     this.placeLoot(m, ground);
-    this.placePuffs(m);
+    this.smoke.place(m, ground - 1.5, this.jeep, (x, z) => land.height(x, z));
     this.placeStrokes(m);
   }
 
-  /** The colour of the dust at its foot. */
-  setDust(r: number, g: number, b: number): void {
-    this.dust.value.setRGB(0.3 + r * 0.75, 0.27 + g * 0.75, 0.24 + b * 0.75);
+  /** The colour of the dust at its foot: pale smoke with some of the land in it, in the light there is. */
+  setDust([r, g, b]: readonly number[], light: { x: number; y: number; z: number }): void {
+    const lit = (c: number, smoke: number, l: number) => (smoke * 0.76 + c * 0.24) * Math.min(1.2, 0.35 + 0.6 * l);
+    this.smoke.dust.value.setRGB(lit(r!, 0.98, light.x), lit(g!, 0.72, light.y), lit(b!, 0.7, light.z));
+  }
+
+  /** For the sky: from its top to the eye, how far over the eye the clouds are, and its clock. */
+  overhead(eye: Vector3, into: Vector4): void {
+    const m = this.moment;
+    if (m) into.set(eye.x - m.x - m.leanX, 150 - Math.min(110, Math.max(-40, eye.y - this.funnel.position.y)), eye.z - m.z - m.leanZ, this.time.value);
   }
 
   private placeLoot(m: Moment, ground: number): void {
@@ -277,24 +284,6 @@ export class Tornado {
       }
       mesh.instanceMatrix.needsUpdate = true;
     });
-  }
-
-  private placePuffs(m: Moment): void {
-    const { puffs, land } = this;
-    for (let i = 0; i < puffs.count; i++) {
-      const h = (n: number) => hash2(i * 3 + n, 5, 91);
-      // Each is drawn in from outside, round and up into the foot.
-      const life = (h(0) + this.spin * (0.16 + 0.08 * h(1))) % 1;
-      const r = 19 - 12 * life + 4 * h(1);
-      const a = h(2) * 6.283 - this.spin * (0.55 + 0.2 * h(1)) - life * life * 3.4;
-      const x = m.x + Math.cos(a) * r;
-      const z = m.z + Math.sin(a) * r;
-      const size = (1.5 + 2.1 * h(2)) * Math.sin(Math.PI * Math.min(1, life * 1.04)) ** 0.7 * strengthOf(this.strength);
-      _p.set(x, land.height(x, z) + 0.4 + life * life * 13, z);
-      _q.setFromEuler(_e.set(0, a, 0));
-      puffs.setMatrixAt(i, _m.compose(_p, _q, _s.set(size * 1.15, size * 0.85, size * 1.15)));
-    }
-    puffs.instanceMatrix.needsUpdate = true;
   }
 
   private placeStrokes(m: Moment): void {

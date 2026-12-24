@@ -645,7 +645,7 @@ export async function createDemo(
   const boost = new Boost(scene as unknown as Group);
   const _boostTarget = new Vector3();
 
-  const sky = createSky(cycle, haze.color);
+  const sky = createSky(cycle, haze.color, props.foliage.perlin);
   scene.add(sky.dome);
 
   // The weather, on its own clock (see weather.ts and weatherfx.ts).
@@ -893,7 +893,7 @@ export async function createDemo(
     rain.apply(w, dt);
     lightnings.step(
       dt,
-      w.lightning,
+      Math.max(w.lightning, 0.75 * tornado.storm),
       vehicle.x,
       vehicle.z,
       vehicle.forwardX,
@@ -921,7 +921,11 @@ export async function createDemo(
       0.2 * remapClamp(w.lightning, 0, 0.9, 0, 1);
     cycle.flash = lightnings.flash;
     cycle.storm = tornado.storm;
-    if (tornado.moment) tornado.setDust(...mixColour(world.biomes(tornado.moment.x, tornado.moment.z), "floor"));
+    tornado.flash.value = lightnings.flash;
+    if (tornado.moment) {
+      tornado.setDust(mixColour(world.biomes(tornado.moment.x, tornado.moment.z), "floor"), cycle.light.value);
+      tornado.overhead(camera.position, sky.over.value);
+    }
     // His Wind.js: the wind's strength follows the weather.
     props.foliage.wind.strength.value = remapClamp(w.wind, 0, 1, 0.25, 1.1) + 0.9 * tornado.storm;
     const blow = props.foliage.wind.direction.value;

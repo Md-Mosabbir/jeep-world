@@ -42,7 +42,9 @@ folio-2025, and include material taken from it:
   The crate models and all sounds are our own.
 - `src/game/effects/tornado.ts` ports the look of his tornado
   (`World/VisualTornado.js`: the twisted cylinder and its two scrolling
-  noises), and `src/game/scene/daycycle.ts` his storm sky (`Tornado.js`).
+  noises), and `src/game/scene/daycycle.ts` his storm sky (`Tornado.js`). The
+  torn dust in `tornado-smoke.ts` follows the beam of his altar
+  (`World/Areas/AltarArea.js`).
 - `src/game/scene/tracks.ts` ports his `Tracks.js` (the `Track` sample
   history and ribbon shader, and the `Tracks` render target and top-down
   camera) and the way his `World/Terrain.js` lowers the grass where the wheels
@@ -182,6 +184,11 @@ double jump and flips (`src/game/abilities/dodge.ts`) and the extra push a car
 gives a football (`kick` in `src/game/physics/toys.ts`) follow its description
 of how Rocket League works, with numbers changed to suit the jeep.
 
+## three.js example: tornado
+
+The swirl of dust on the ground (`src/game/effects/tornado-smoke.ts`) follows the
+floor of three.js's `examples/webgpu_tsl_vfx_tornado.html` (MIT, three.js authors).
+
 ## Too Close
 
 Source: https://github.com/spawnite/arcade/tree/main/too-close (code under MIT
@@ -195,7 +202,8 @@ own shapes and flat colours. The tornado (`src/game/world/tornado.ts`,
 `src/game/effects/tornado.ts`, `tornado-grip.ts`, `tornado-shapes.ts`) takes
 these ideas from it: a path worked out from a seed and the clock, a funnel that
 leans the way it will turn, farm things flying round in it, a line of strokes on
-the ground where it takes you, and the ride round before the throw.
+the ground where it takes you, a cloud that comes down round it in steps with a
+torn rim, and the ride round before the throw.
 
 The moving, hard-cut noise on the lakes follows Roystan Ross's toon water
 (https://github.com/IronWarrior/ToonWaterShader, Unlicense).
