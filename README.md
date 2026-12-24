@@ -24,7 +24,7 @@ npm run dev
 | Shift + A or D | Roll in the air |
 | Q and E | Roll left and right in the air |
 | Space | Drift; with A or D in the air, roll |
-| C | Jump |
+| C | Jump. Again in the air: a second hop, or with a direction held, a flip that throws the jeep that way. Hold the opposite direction to cancel the flip and keep the speed |
 | Arrows | Dance like a lowrider: lean forward, back, left or right on the springs; tap to hop, and hold two opposite arrows to stand tall |
 | P | Back to the road, or to the last checkpoint in a race |
 | Scroll button | Hold and move the mouse to look around; press once to reset |
@@ -39,10 +39,13 @@ Touch screens get a stick to drive with, buttons for boost, drift, jump, dance a
 
 ## Out in the world
 
+- **Twelve lands.** Meadow, desert, snow, badlands and the Glowwood, and seven more: pink Blossom Hills, the green-skied Jade land, the dark Hollow with its pale ground, the red Ember Thicket, the grey Cinder flats, the golden Cloud Sea and the pale Hushwood. Each has its own grass, trees, plants, sky and buildings.
+- **Footballs.** Big ones lie about. The harder you hit them, the farther they fly. Friends see where they go.
+- **Bowling.** Alleys with ten pins and a big ball. Push the ball down the lane; the pins are counted and set up again. Pins are each player's own.
 - **Explosives.** TNT crates, fuel barrels, jump mines and boxes of fireworks stand along the road and in the villages. Touch one or land on it: it goes off, sets off its neighbours and throws the jeep. A big blast slows time for a moment (not in races). They come back once you are away.
 - **Weather by place.** Rain wets the jeep and leaves puddles. In the snowfield it falls as snow, and the desert stays dry.
 - **Wind and leaves.** Gusts carry fallen leaves, and so do the jeep and blasts.
-- **Villages.** Each is laid out from its place in the world, so no two are alike.
+- **Villages.** They stand on raised, cobbled squares. Each is laid out from its place in the world, so no two are alike.
 
 ## Friends and races
 
@@ -58,7 +61,7 @@ npm run peer
 NEXT_PUBLIC_PEER_SERVER=localhost:9000 npm run dev
 ```
 
-There is no TURN relay beyond PeerJS's own, so some strict networks can't connect. Everyone finds the same explosives in the same places, but the blasts are worked out on each player's own machine. Friends see each other's jeeps but drive through them, and weather and time of day are each player's own.
+There is no TURN relay beyond PeerJS's own, so some strict networks can't connect. Everyone finds the same explosives in the same places, but the blasts are worked out on each player's own machine. Jeeps bump into each other. Each player's machine works out its own side of a crash, so the two can look a little different. Weather and time of day are each player's own.
 
 ## How Frameslice runs the frame
 
@@ -103,7 +106,7 @@ It also helped in ways a table doesn't show:
 | `src/game/scene` | Everything drawn, and the frame's jobs |
 | `src/game/physics`, `vehicle`, `abilities` | Rapier, the jeep, and its boost, drift and air control |
 | `src/game/world` | Biomes, structures, village layouts, caves, and where explosives stand |
-| `src/game/effects` | Explosions, slow motion, leaves and wind lines |
+| `src/game/effects` | Explosions, footballs and bowling, slow motion, leaves and wind lines |
 | `src/game/net` | Friends: codes, messages and rooms |
 | `src/game/race` | Courses, checkpoints and the map |
 | `src/game/session.ts` | Ties friends and races to the scene |

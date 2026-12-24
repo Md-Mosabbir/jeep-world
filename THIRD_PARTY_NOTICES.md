@@ -171,3 +171,10 @@ Instagram pages.
 ## Infinite World
 
 The height formula of the hills (`src/game/scene/terrain.ts`) and the way far land splits into finer tiles near the jeep (`src/game/scene/farland.ts`) follow Bruno Simon's [infinite-world](https://github.com/brunosimon/infinite-world). Its `package.json` gives the licence as ISC; the repository has no licence file.
+
+## RocketSim
+
+Source: https://github.com/ZealanL/RocketSim (MIT). No code is copied. The
+double jump and flips (`src/game/abilities/dodge.ts`) and the extra push a car
+gives a football (`kick` in `src/game/physics/toys.ts`) follow its description
+of how Rocket League works, with numbers changed to suit the jeep.
