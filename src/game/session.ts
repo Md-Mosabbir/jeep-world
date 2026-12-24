@@ -253,7 +253,7 @@ export class Session {
       this.run = null;
       vehicle.boost.burn = 1;
       this.demo.slowMotion.allowed = true;
-      this.demo.tornado.always = false;
+      this.demo.tornado.race = false;
       this.demo.tornado.grips = true;
       gates.hide();
       this.set({ race: null, results: [], finished: false });
@@ -261,8 +261,8 @@ export class Session {
     }
     const { at, heading } = gridSpot(world, race.points, slot, race.runners.length);
     this.demo.slowMotion.allowed = false;
-    // Every racer meets the same tornado, but not before "go".
-    this.demo.tornado.always = true;
+    // Every racer meets the same tornadoes, many more than elsewhere, but not before "go".
+    this.demo.tornado.race = true;
     this.demo.tornado.grips = false;
     this.demo.teleport(...at, heading);
     vehicle.boost.level = 1;

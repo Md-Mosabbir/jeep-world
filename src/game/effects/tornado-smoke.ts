@@ -107,14 +107,17 @@ function sheets(list: readonly Sheet[]): BufferGeometry & { radii: Float32Array;
 
 export class TornadoSmoke {
   readonly meshes: readonly Mesh[];
+  /** How far out its cloud reaches, 0..1. */
+  readonly spread = uniform(1).setGroup(renderGroup);
   readonly dust = uniform(new Color(0xffffff)).setGroup(renderGroup);
   private readonly jeep = uniform(new Vector3()).setGroup(renderGroup);
   private readonly draped: { land: BufferAttribute; radii: Float32Array; columns: Uint16Array }[] = [];
   private readonly heights = new Float32Array(COLUMNS * RINGS.length);
 
-  constructor(private readonly w: Whirl, few: boolean) {
+  /** Its `dust` goes with the nearest tornado; every one of them has a `cloud`. */
+  constructor(private readonly w: Whirl, part: 'dust' | 'cloud', few: boolean) {
     const p = (x: F, y: F) => texture(w.perlin, vec2(x, y)).r as unknown as F;
-    this.meshes = [this.skirts(p, few), this.sleeve(p), this.swirl(p), this.cloud(p, few)];
+    this.meshes = part === 'cloud' ? [this.cloud(p, few)] : [this.skirts(p, few), this.sleeve(p), this.swirl(p)];
     for (const m of this.meshes) {
       m.frustumCulled = false;
       m.layers.set(1);
@@ -265,14 +268,14 @@ export class TornadoSmoke {
       const n2 = p(a.mul(6).sub(l.mul(along).mul(3)).add(t.mul(spin).mul(2.1)).add(seed) as unknown as F, l.mul(across).mul(2.6).add(t.mul(spin).mul(1.7)) as unknown as F);
       const n = n1.mul(0.65).add(n2.mul(0.35)).toVar();
       const rag = p(a.mul(2).sub(l.mul(0.8)).add(t.mul(spin)) as unknown as F, seed.add(t.mul(0.004)) as unknown as F);
-      const rim = n.mul(0.45).add(rag.mul(0.55)).sub(smoothstep(0.4, 1, s).mul(0.62)).sub(0.12).sub(shown.oneMinus()).sub(this.opened()).toVar();
+      const rim = n.mul(0.45).add(rag.mul(0.55)).sub(smoothstep(0.4, 1, s.div(this.spread)).mul(0.62)).sub(0.12).sub(shown.oneMinus()).sub(this.opened()).toVar();
       const [low, mid, glow] = [cut(0.447, n as unknown as F).toVar(), cut(0.557, n as unknown as F).toVar(), cut(0.507, n as unknown as F).toVar()];
       rim.lessThan(0).discard();
       const c = mix(col(0x20163f), col(0x3a2a6b), low).toVar();
       c.assign(mix(c, col(0x5b479b), mid));
       // Its torn lip catches a little light; far off that would only sparkle.
       const near = smoothstep(260, 160, positionWorld.sub(cameraPosition).length());
-      c.assign(mix(c, col(0x8d78c9), smoothstep(0.03, 0.022, rim).mul(smoothstep(0.3, 0.5, s)).mul(near)));
+      c.assign(mix(c, col(0x8d78c9), smoothstep(0.03, 0.022, rim).mul(smoothstep(0.3, 0.5, s.div(this.spread))).mul(near)));
       // The funnel lights the streaks round it, and lightning the sheets from inside.
       c.addAssign(streak.mul(smoothstep(58, 16, r)).mul(glow).mul(0.75));
       c.addAssign(vec3(0.24, 0.2, 0.52).mul(flash).mul(mid.mul(0.75).add(low.mul(0.25))));
@@ -285,6 +288,7 @@ export class TornadoSmoke {
   place(m: Moment, foot: number, jeep: { x: number; y: number; z: number }, height: (x: number, z: number) => number): void {
     this.jeep.value.set(jeep.x, jeep.y, jeep.z);
     for (const mesh of this.meshes) mesh.position.set(m.x, foot, m.z);
+    if (!this.draped.length) return;
     for (let i = 0; i < COLUMNS; i++) {
       const a = (i / COLUMNS) * TAU;
       RINGS.forEach((r, k) => (this.heights[k * COLUMNS + i] = height(m.x + Math.cos(a) * r, m.z + Math.sin(a) * r) - foot));

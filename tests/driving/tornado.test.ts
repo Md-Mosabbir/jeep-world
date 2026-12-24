@@ -3,7 +3,7 @@ import { TornadoGrip, type GripEvent } from '../../src/game/effects/tornado-grip
 import { loadRapier } from '../../src/game/physics/rapier';
 import { Vehicle, type DriveInput } from '../../src/game/vehicle';
 import { World } from '../../src/game/scene/terrain';
-import { DOOM, LIFE, PULL, WARNING, momentOf, nearestTornado, strengthAt, trackOf, windAt, type Moment } from '../../src/game/world/tornado';
+import { DOOM, LIFE, PULL, WARNING, momentOf, tornadoesNear, strengthAt, trackOf, windAt, type Moment } from '../../src/game/world/tornado';
 
 const world = new World(1337);
 const idle: DriveInput = { throttle: 0, steer: 0 };
@@ -34,24 +34,34 @@ describe('the path of the tornado', () => {
     expect(windAt(still(0, 0, 0.5), 5, 0, ground).near).toBe(0);
   });
 
-  it('comes out in the open too, but not in a race', () => {
-    const far = (always: boolean) => {
-      let near = 0;
-      for (let t = 0; t < 17000; t += 5) if ((nearestTornado(1337, world, t, world.roadX(450) + 1300, 450, always)?.distance ?? Infinity) < 300) near++;
-      return near / 3400;
-    };
-    expect(far(false)).toBeGreaterThan(0.08);
-    expect(far(true)).toBe(0);
+  /** Shares of the time with one within so many metres, and how many are in sight on average. */
+  const about = (off: number, near: number, race = false) => {
+    let close = 0, all = 0, n = 0;
+    for (let k = 0; k < 40; k++)
+      for (let t = 0; t < 450; t += 9) {
+        const z = k * 2500;
+        const seen = tornadoesNear(1337, world, k * 9100 + t, world.roadX(z) + off, z, race);
+        all += seen.length;
+        if ((seen[0]?.distance ?? Infinity) < near) close++;
+        n++;
+      }
+    return { close: close / n, sight: all / n };
+  };
+
+  it.each([0, 300, 600, 1500, 4000])('has some in sight %i m from the road, but leaves you in peace most of the time', off => {
+    const { close, sight } = about(off, PULL);
+    expect(sight).toBeGreaterThan(1.3);
+    expect(close).toBeGreaterThan(0.01);
+    expect(close).toBeLessThan(0.2);
   });
 
-  it('comes now and then, and in a race every turn', () => {
-    const seen = (always: boolean) => {
-      let n = 0;
-      for (let t = 0; t < 17000; t += 5) if (nearestTornado(1337, world, t, world.roadX(450), 450, always)) n++;
-      return n / 3400;
-    };
-    expect(seen(false)).toBeGreaterThan(0.2);
-    expect(seen(false)).toBeLessThan(seen(true));
+  it('comes much more often to a race', () => {
+    expect(about(0, 260, true).close).toBeGreaterThan(about(0, 260).close * 1.6);
+  });
+
+  it('gives the nearest first', () => {
+    const seen = tornadoesNear(1337, world, 5000, world.roadX(450), 450, true).map(s => s.distance);
+    expect(seen).toEqual([...seen].sort((a, b) => a - b));
   });
 });
 

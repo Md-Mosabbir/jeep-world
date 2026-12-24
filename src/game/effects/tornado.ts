@@ -8,6 +8,9 @@
  * where it takes you (src/views/storm/ring.ts). Its dust and the storm cloud it
  * hangs from are in tornado-smoke.ts. Streaks in the colours of the land are ours.
  *
+ * Several can be about at once. Each has its funnel and its cloud; the dust, the
+ * lightning, the flying things and the ring go with the nearest one only.
+ *
  * With no tornado about, nothing here is drawn or worked out.
  */
 import { BoxGeometry, Color, CylinderGeometry, DoubleSide, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, Quaternion, Euler, Vector3, type Vector4, type Group, type Node, type Texture } from 'three/webgpu';
@@ -18,7 +21,7 @@ import { hash2 } from '../scene/hash';
 import { linear } from '../scene/palette';
 import type { PhysicsWorld } from '../physics/physics-world';
 import { BIOMES, type Biome } from '../world/biomes';
-import { DOOM, GRAB, HEIGHT, LIFE, NOTICED, PACE, PULL, leanShare, momentOf, nearestTornado, radiusAt, type Moment, type Track } from '../world/tornado';
+import { DOOM, GRAB, HEIGHT, LIFE, PACE, PULL, leanShare, momentOf, tornadoesNear, radiusAt, type Moment, type Track } from '../world/tornado';
 import { TornadoGrip, type Flyer, type GripEvent } from './tornado-grip';
 import { TornadoBolts } from './tornado-bolts';
 import { TornadoSmoke, bend, type Whirl } from './tornado-smoke';
@@ -33,6 +36,16 @@ const GLOW = 2.1;
 const STROKES = 30;
 /** The storm sky is full this near (m), and gone this far. */
 const SKY = [130, 400] as const;
+/** Heard, pointed at and warned of from this near (m): the ones further off only stand there. */
+const HEARD = 450;
+/** Seconds between two warnings, at the least. */
+const QUIET = 40;
+/** Its cloud covers the sky this near (m); from this far it is only a cap, so the day stays bright. */
+const CLOUD = { near: 170, far: 430, cap: 0.36 } as const;
+/** Dust, ring and flying things are drawn from this near (m). */
+const DETAIL = 700;
+/** Another has to be this much nearer to take over from the nearest one (m). */
+const NEARER = 40;
 
 export interface TornadoLand {
   readonly seed: number;
@@ -53,6 +66,24 @@ export interface TornadoView {
   doomed: boolean;
 }
 
+/** One of the tornadoes about: its funnel, its cloud and how much of it shows. */
+class Column {
+  track: Track | null = null;
+  moment: Moment | null = null;
+  distance = Infinity;
+  strength = 0;
+  readonly shown = uniform(0).setGroup(renderGroup);
+  readonly streak = uniform(new Color(0xff544d)).setGroup(renderGroup);
+  readonly lean = uniform(new Vector3()).setGroup(renderGroup);
+  readonly flash = uniform(0).setGroup(renderGroup);
+}
+interface Drawn {
+  funnel: Mesh;
+  cloud: TornadoSmoke;
+  meshes: readonly Mesh[];
+}
+const same = (a: Track, b: Track) => a.start === b.start && a.middle === b.middle && a.aside === b.aside;
+
 const _m = new Matrix4();
 const _q = new Quaternion();
 const _e = new Euler();
@@ -64,23 +95,27 @@ const skewed = (at: Node<'vec2'>, across: number, along: number) => vec2(at.x.su
 
 export class Tornado {
   readonly meshes: readonly Mesh[];
+  private readonly detail: readonly Mesh[];
   readonly grip: TornadoGrip;
   /** Seconds, the same for everyone. */
   clock: () => number = () => Date.now() / 1000;
-  /** In a race every stretch of road has one each turn. */
-  always = false;
+  /** In a race there are many more along the road. */
+  race = false;
   /** Called with words to show the player. */
   say: (text: string) => void = () => {};
-  /** The one around now. */
+  /** The nearest one now. */
   moment: Moment | null = null;
   distance = Infinity;
   /** How much of the storm is over the jeep, 0..1. */
   storm = 0;
-  private track: Track | null = null;
+  private readonly columns: Column[];
+  private readonly drawn: Drawn[];
+  private nearest: Column | null = null;
   private called: Track | null = null;
   private strength = 0;
   private spin = 0;
   private told: Track | null = null;
+  private quiet = 0;
   private readonly time = uniform(0).setGroup(renderGroup);
   private readonly shown = uniform(0).setGroup(renderGroup);
   private readonly streak = uniform(new Color(0xff544d)).setGroup(renderGroup);
@@ -88,7 +123,6 @@ export class Tornado {
   private readonly heat = uniform(1).setGroup(renderGroup);
   /** Lightning lights the cloud from inside, 0..1. */
   readonly flash = uniform(0).setGroup(renderGroup);
-  private readonly funnel: Mesh;
   private readonly smoke: TornadoSmoke;
   readonly bolts: TornadoBolts;
   private readonly strokes: InstancedMesh;
@@ -108,23 +142,32 @@ export class Tornado {
     onGrip: (e: GripEvent) => void,
   ) {
     this.grip = new TornadoGrip(physics, jeep, land, onGrip);
-    const whirl = { time: this.time, shown: this.shown, lean: this.lean, streak: this.streak, flash: this.flash, perlin, fogColor, fogFactor } as unknown as Whirl;
-    this.funnel = this.makeFunnel(whirl, perlin, fogColor, fogFactor);
-    this.smoke = new TornadoSmoke(whirl, plenty < 1);
-    this.bolts = new TornadoBolts(whirl, plenty < 1);
+    const few = plenty < 1;
+    const shared = { time: this.time, perlin, fogColor, fogFactor };
+    this.columns = Array.from({ length: few ? 2 : 3 }, () => new Column());
+    this.drawn = this.columns.map(({ shown, lean, streak, flash }) => {
+      const own = { ...shared, shown, lean, streak, flash } as unknown as Whirl;
+      const funnel = this.makeFunnel(own, perlin, fogColor, fogFactor);
+      const cloud = new TornadoSmoke(own, 'cloud', few);
+      return { funnel, cloud, meshes: [funnel, ...cloud.meshes] };
+    });
+    const whirl = { ...shared, shown: this.shown, lean: this.lean, streak: this.streak, flash: this.flash } as unknown as Whirl;
+    this.smoke = new TornadoSmoke(whirl, 'dust', few);
+    this.bolts = new TornadoBolts(whirl, few);
     const line = new MeshBasicNodeMaterial();
     line.fog = false;
     line.colorNode = this.streak.mul(this.heat) as unknown as Node<'vec3'>;
     this.strokes = this.many(new BoxGeometry(0.8, 0.1, 1), line, STROKES);
     const material = defaultMaterial(shading, { colorNode: attribute('color', 'vec3') as unknown as Node<'vec3'>, lightBounce: false });
     this.loot = LOOT.map(({ count, shape }) => this.many(shape(), material, Math.max(1, Math.round(count * plenty))));
-    this.meshes = [...this.smoke.meshes, ...this.bolts.meshes, this.funnel, this.strokes, ...this.loot];
+    this.detail = [...this.smoke.meshes, ...this.bolts.meshes, this.strokes, ...this.loot];
+    this.meshes = [...this.detail, ...this.drawn.flatMap(d => d.meshes)];
     for (const m of this.meshes) {
       m.frustumCulled = false;
       m.visible = false;
       group.add(m);
     }
-    for (const m of [this.funnel, this.strokes]) m.layers.set(1);
+    for (const m of [this.strokes, ...this.drawn.map(d => d.funnel)]) m.layers.set(1);
   }
 
   private many(g: ConstructorParameters<typeof InstancedMesh>[0], material: ConstructorParameters<typeof InstancedMesh>[1], count: number): InstancedMesh {
@@ -153,7 +196,7 @@ export class Tornado {
         texture(perlin, skewed(uv().sub(t.mul(speed)).add(off) as unknown as Node<'vec2'>, across, along)).r.remap(0.45, 0.7);
       // Thick in the middle of its height, gone at both ends, and all of it gone as it fades.
       const y = uv().y.oneMinus().pow(1.35).oneMinus();
-      const body = cos(y.mul(2).add(1).mul(PI)).add(this.shown.mul(4).sub(4)).toVar();
+      const body = cos(y.mul(2).add(1).mul(PI)).add(whirl.shown.mul(4).sub(4)).toVar();
       // Never closed all over: his streaks show on the thick part too.
       const light = smoothstep(0, 0.4, n(1.1, 4, 0.5, 0).mul(n(0.7, 10, 2, 0)).add(body.min(0.42)));
       const dark = step(0.2, n(0.88, 3, 0.4, 0.5).mul(n(0.66, 8, 2, 0.5)).add(body.min(0.15)));
@@ -161,8 +204,8 @@ export class Tornado {
       alpha.lessThan(0.02).discard();
       // A landmark: the haze never takes all of it.
       const haze = fogFactor.mul(0.8);
-      const glow = mix(this.streak.mul(GLOW), fogColor, haze.mul(0.45));
-      const deep = mix(this.streak.mul(0.05).add(vec3(0.012, 0.008, 0.03)), fogColor, haze);
+      const glow = mix(whirl.streak.mul(GLOW), fogColor, haze.mul(0.45));
+      const deep = mix(whirl.streak.mul(0.05).add(vec3(0.012, 0.008, 0.03)), fogColor, haze);
       return vec4(mix(glow, deep, dark), alpha);
     })() as unknown as Node<'vec4'>;
     const mesh = new Mesh(shape, m);
@@ -175,13 +218,13 @@ export class Tornado {
     const now = this.clock();
     const side = Math.cos(this.jeep.travelHeading) < 0 ? -1 : 1;
     const way = side > 0 ? -1 : 1;
-    this.called = { start: now, middle: this.jeep.z + side * metres + (way * PACE * LIFE) / 2, way, weave: [0, 0] };
+    this.called = { start: now, middle: this.jeep.z + side * metres + (way * PACE * LIFE) / 2, aside: 0, way, weave: [0, 0] };
   }
 
-  /** What the arrow shows, or null with none about. */
+  /** What the arrow shows, or null with none near enough to mind. */
   get view(): TornadoView | null {
     const m = this.moment;
-    if (!m || this.strength < 0.02) return null;
+    if (!m || this.strength < 0.02 || (this.distance > HEARD && !this.grip.held)) return null;
     const { x, z, travelHeading } = this.jeep;
     return { metres: Math.max(0, this.distance - DOOM), bearing: travelHeading - Math.atan2(m.x - x, m.z - z), near: this.grip.near, doomed: this.grip.held || (this.distance < DOOM && this.grip.near > 0), growing: m.strength < 0.9 && this.strength < 0.9 };
   }
@@ -194,7 +237,7 @@ export class Tornado {
 
   /** How loud it is here, 0..1. */
   get level(): number {
-    return this.moment ? this.strength / (1 + Math.max(0, this.distance - GRAB) / 70) : 0;
+    return this.moment ? (this.strength / (1 + Math.max(0, this.distance - GRAB) / 70)) * Math.min(1, Math.max(0, (HEARD + 100 - this.distance) / 200)) : 0;
   }
 
   /** Every frame, before the jeep moves. */
@@ -202,45 +245,89 @@ export class Tornado {
     const { jeep, land } = this;
     const now = this.clock();
     if (this.called && now > this.called.start + LIFE) this.called = null;
-    const found = this.called ? null : nearestTornado(land.seed, land, now, jeep.x, jeep.z, this.always);
-    const track = this.called ?? found?.track ?? null;
-    // One that is about stays the one shown until it has faded.
-    if (track && (this.strength < 0.02 || !this.track || track === this.called)) this.track = track;
-    else if (track && this.track && track.start === this.track.start && track.middle === this.track.middle && track.aside === this.track.aside) this.track = track;
-    const mine = this.track;
-    const m = mine ? momentOf(mine, land, now) : null;
-    const far = m ? Math.hypot(m.x - jeep.x, m.z - jeep.z) : Infinity;
-    const goal = m && far < NOTICED * 1.15 ? m.strength : 0;
-    // Never there from one frame to the next, even when you drive up to one that has long been going.
-    this.strength += Math.max(-dt, Math.min(dt * 0.6, goal - this.strength));
-    if (goal === 0 && this.strength <= 0.001) {
-      this.strength = 0;
-      this.track = null;
-    }
-    this.moment = this.track ? m : null;
-    this.distance = far;
+    const about = tornadoesNear(land.seed, land, now, jeep.x, jeep.z, this.race).map(f => f.track);
+    if (this.called) about.unshift(this.called);
+    this.settle(about.slice(0, this.columns.length), now, dt);
+    this.choose(dt);
+    const near = this.nearest;
+    this.moment = near?.moment ?? null;
+    this.distance = near?.distance ?? Infinity;
+    const far = this.distance;
     this.grip.on = driving && this.grips;
-    this.grip.follow(this.moment && { ...this.moment, strength: Math.min(this.strength, this.moment.strength) });
+    this.grip.follow(this.moment && { ...this.moment, strength: Math.min(near!.strength, this.moment.strength) });
     const [full, none] = SKY;
     this.storm = this.moment ? this.strength * (1 - Math.min(1, Math.max(0, (far - full) / (none - full)))) : 0;
-    if (this.moment && this.track !== this.told && this.strength > 0.05) {
-      this.told = this.track;
-      if (driving) this.say('Tornado coming. Stay out of its ring');
+    this.quiet -= dt;
+    if (near?.track && far < HEARD && near.strength > 0.05 && !(this.told && same(near.track, this.told))) {
+      this.told = near.track;
+      if (driving && this.quiet <= 0) this.say('Tornado coming. Stay out of its ring');
+      this.quiet = QUIET;
     }
-    for (const mesh of this.meshes) mesh.visible = !!this.moment;
-    if (this.moment) this.draw(this.moment, dt);
+    this.time.value += dt;
+    this.spin += dt;
+    this.columns.forEach((c, i) => {
+      for (const mesh of this.drawn[i]!.meshes) mesh.visible = !!c.moment;
+      if (c.moment) this.drawColumn(c, this.drawn[i]!, dt);
+    });
+    const close = !!this.moment && far < DETAIL;
+    for (const mesh of this.detail) mesh.visible = close;
+    if (this.moment && close) this.drawDetail(this.moment, near!, dt);
   }
   /** Off before a race starts. */
   grips = true;
 
-  private draw(m: Moment, dt: number): void {
-    const { land, strength } = this;
-    this.time.value += dt;
-    this.spin += dt;
-    const ground = land.height(m.x, m.z);
-    this.shown.value = strength;
-    this.lean.value.set(m.leanX, 0, m.leanZ);
-    this.funnel.position.set(m.x, ground - 1.5, m.z);
+  /** Gives each tornado about a column and keeps it there until it has faded. */
+  private settle(about: readonly Track[], now: number, dt: number): void {
+    const { columns, jeep, land } = this;
+    const held = this.grip.held ? this.nearest?.track : null;
+    const wanted = held && !about.some(t => same(t, held)) ? [held, ...about.slice(0, -1)] : about;
+    for (const t of wanted) {
+      if (columns.some(c => c.track && same(c.track, t))) continue;
+      const free = columns.find(c => !c.track);
+      if (free) free.track = t;
+    }
+    for (const c of columns) {
+      if (!c.track) continue;
+      const { track } = c;
+      const m = momentOf(track, land, now);
+      const goal = wanted.some(t => same(t, track)) ? m.strength : 0;
+      // Never there from one frame to the next, even when you drive up to one that has long been going.
+      c.strength += Math.max(-dt, Math.min(dt * 0.6, goal - c.strength));
+      c.moment = m;
+      c.distance = Math.hypot(m.x - jeep.x, m.z - jeep.z);
+      if (goal === 0 && c.strength <= 0.001) {
+        c.strength = 0;
+        c.track = c.moment = null;
+        c.distance = Infinity;
+      }
+    }
+  }
+
+  /** Which one pulls, sounds and has the dust. The one that holds the jeep keeps it. */
+  private choose(dt: number): void {
+    const { nearest: old } = this;
+    if (!(this.grip.held && old?.moment)) {
+      let best: Column | null = old?.moment ? old : null;
+      for (const c of this.columns) if (c.moment && c !== best && c.distance < (best ? best.distance - NEARER : Infinity)) best = c;
+      if (best !== old) this.strength = 0;
+      this.nearest = best;
+    }
+    // Its dust rises anew when another one takes over.
+    const goal = this.nearest?.strength ?? 0;
+    this.strength += Math.max(-dt, Math.min(dt * 0.9, goal - this.strength));
+  }
+
+  private drawColumn(c: Column, { funnel, cloud }: Drawn, dt: number): void {
+    const { land } = this;
+    const m = c.moment!;
+    const foot = land.height(m.x, m.z) - 1.5;
+    c.shown.value = c.strength;
+    c.lean.value.set(m.leanX, 0, m.leanZ);
+    c.flash.value = c === this.nearest ? this.flash.value : 0;
+    funnel.position.set(m.x, foot, m.z);
+    const open = Math.min(1, Math.max(0, (CLOUD.far - c.distance) / (CLOUD.far - CLOUD.near)));
+    cloud.spread.value = CLOUD.cap + (1 - CLOUD.cap) * open;
+    cloud.place(m, foot, this.jeep, (x, z) => land.height(x, z));
     const here = land.biomes(m.x, m.z);
     _c.setRGB(0, 0, 0);
     for (const b of BIOMES) if (here[b] > 0.01) {
@@ -249,7 +336,15 @@ export class Tornado {
       _c.g += g * here[b];
       _c.b += bl * here[b];
     }
-    this.streak.value.lerp(_c, Math.min(1, dt * 0.8 + (strength < 0.05 ? 1 : 0)));
+    c.streak.value.lerp(_c, Math.min(1, dt * 0.8 + (c.strength < 0.05 ? 1 : 0)));
+  }
+
+  private drawDetail(m: Moment, near: Column, dt: number): void {
+    const { land } = this;
+    const ground = land.height(m.x, m.z);
+    this.shown.value = this.strength;
+    this.lean.value.copy(near.lean.value);
+    this.streak.value.copy(near.streak.value);
     // It burns up as you come to it, so the last metres are read off the ground.
     const close = Math.max(0, 1 - Math.max(0, this.distance - DOOM) / (PULL - DOOM));
     this.heat.value = 1.1 + 2.4 * close * close;
@@ -268,7 +363,7 @@ export class Tornado {
   /** For the sky: from its top to the eye, how far over the eye the clouds are, and its clock. */
   overhead(eye: Vector3, into: Vector4): void {
     const m = this.moment;
-    if (m) into.set(eye.x - m.x - m.leanX, 150 - Math.min(110, Math.max(-40, eye.y - this.funnel.position.y)), eye.z - m.z - m.leanZ, this.time.value);
+    if (m) into.set(eye.x - m.x - m.leanX, 150 - Math.min(110, Math.max(-40, eye.y - this.land.height(m.x, m.z) + 1.5)), eye.z - m.z - m.leanZ, this.time.value);
   }
 
   private placeLoot(m: Moment, ground: number): void {
