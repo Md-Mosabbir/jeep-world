@@ -79,7 +79,7 @@ export class Session {
       players: [], colour: freeColour(), host: null, notice: null, race: null, results: [], finished: false,
     };
     demo.setPaint(COLOURS[this.view.colour]!.paint);
-    demo.toys.say = text => this.notify(text);
+    demo.toys.say = demo.tornado.say = text => this.notify(text);
     demo.toys.tell = (id, state) => {
       if (this.room?.players.length) this.room.sendBall(id, state);
     };
@@ -253,12 +253,17 @@ export class Session {
       this.run = null;
       vehicle.boost.burn = 1;
       this.demo.slowMotion.allowed = true;
+      this.demo.tornado.always = false;
+      this.demo.tornado.grips = true;
       gates.hide();
       this.set({ race: null, results: [], finished: false });
       return this.applyDriver();
     }
     const { at, heading } = gridSpot(world, race.points, slot, race.runners.length);
     this.demo.slowMotion.allowed = false;
+    // Every racer meets the same tornado, but not before "go".
+    this.demo.tornado.always = true;
+    this.demo.tornado.grips = false;
     this.demo.teleport(...at, heading);
     vehicle.boost.level = 1;
     vehicle.boost.burn = RACE_AIR_BURN;
@@ -274,6 +279,7 @@ export class Session {
     if (!run) return;
     const now = performance.now();
     if (now < run.goAt || run.ms !== null) return;
+    this.demo.tornado.grips = true;
     this.applyDriver();
     const { vehicle, world, gates } = this.demo;
     if (!inGate(world, run.race.points[run.next]!, vehicle.x, vehicle.y, vehicle.z)) return;

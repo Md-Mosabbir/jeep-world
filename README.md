@@ -78,6 +78,7 @@ Touch screens get a stick to drive with, buttons for boost, drift, jump, dance a
 - **Footballs.** Big ones lie about. The harder you hit them, the farther they fly. Friends see where they go.
 - **Bowling.** Alleys with ten pins and a big ball. Push the ball down the lane; the pins are counted and set up again. Pins are each player's own.
 - **Explosives.** TNT crates, fuel barrels, jump mines and boxes of fireworks stand along the road and in the villages. Touch one or land on it: it goes off, sets off its neighbours and throws the jeep. A big blast slows time for a moment (not in races). They come back once you are away.
+- **Tornado.** Now and then a giant one comes down the road under a purple storm sky, its streaks in the colours of the land. An arrow shows where it is. It pulls you in, carries you up and throws you up to a hundred metres, forwards or back, but nothing breaks. Boost gets you away. Friends see the same one, and it comes more often in races. `?tornado` in the address calls one up.
 - **Weather by place.** Rain wets the jeep and leaves puddles. In the snowfield it falls as snow, and the desert stays dry.
 - **Wind and leaves.** Gusts carry fallen leaves, and so do the jeep and blasts.
 - **Places with ground of their own.** Every kind of place stands on its own floor: cobbles, a mosaic, raked gravel, basalt columns, a frozen pond, a trodden farmyard. Those near the road have a path to it.

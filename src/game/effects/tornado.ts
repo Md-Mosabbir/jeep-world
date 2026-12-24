@@ -1,0 +1,335 @@
+/**
+ * The tornado. The funnel is Bruno Simon's (folio-2025, VisualTornado.js and
+ * Tornado.js; MIT): a twisted, open cylinder whose skin is two scrolling
+ * noises, glowing streaks with dark ones cut hard into them, under a storm sky
+ * of his colours. Round it, after Too Close (MIT-0): it leans the way it will
+ * turn (src/storm/path.ts), farm things go round in it
+ * (src/views/land/debris.ts), and a line of broken strokes on the ground shows
+ * where it takes you (src/views/storm/ring.ts). The puffs of dust at its foot,
+ * and streaks in the colours of the land, are ours.
+ *
+ * With no tornado about, nothing here is drawn or worked out.
+ */
+import { BoxGeometry, Color, CylinderGeometry, DoubleSide, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, Quaternion, Euler, Vector3, type Group, type Node, type Texture } from 'three/webgpu';
+import { Fn, PI, atan, attribute, cos, max, mix, positionLocal, renderGroup, sin, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+
+import { defaultMaterial, type ShadingContext } from '../scene/foliage';
+import { hash2 } from '../scene/hash';
+import { linear } from '../scene/palette';
+import type { PhysicsWorld } from '../physics/physics-world';
+import { BIOMES, type Biome } from '../world/biomes';
+import { GRAB, HEIGHT, LIFE, NOTICED, PACE, PULL, leanShare, momentOf, nearestTornado, radiusAt, type Moment, type Track } from '../world/tornado';
+import { TornadoGrip, type Flyer, type GripEvent } from './tornado-grip';
+import { LOOT } from './tornado-shapes';
+
+/** Its streaks in each land. The meadow's red is his. */
+const STREAKS: Record<Biome, number> = {
+  meadow: 0xff544d, glowwood: 0x35ffc4, badlands: 0xff7a2e, desert: 0xffb03a, snow: 0x7fd4ff, blossom: 0xff6fb5, jade: 0x3dffa0,
+  hollow: 0xb06bff, ember: 0xff3d22, cinder: 0xff6a1f, cloudsea: 0xffd45c, hayfield: 0xffc22e, hushwood: 0xcfd8ff,
+};
+const GLOW = 1.75;
+const PUFFS = 46;
+const STROKES = 30;
+/** The storm sky is full this near (m), and gone this far. */
+const SKY = [130, 520] as const;
+
+export interface TornadoLand {
+  readonly seed: number;
+  height(x: number, z: number): number;
+  roadX(z: number): number;
+  biomes(x: number, z: number): Record<Biome, number>;
+}
+
+/** For the arrow on the screen. */
+export interface TornadoView {
+  metres: number;
+  /** Clockwise from straight ahead (radians). */
+  bearing: number;
+  /** 0..1: how hard it pulls. */
+  near: number;
+  growing: boolean;
+}
+
+const _m = new Matrix4();
+const _q = new Quaternion();
+const _e = new Euler();
+const _p = new Vector3();
+const _s = new Vector3();
+const _c = new Color();
+
+const skewed = (at: Node<'vec2'>, across: number, along: number) => vec2(at.x.sub(at.y).mul(across), at.y.mul(along)) as unknown as Node<'vec2'>;
+
+export class Tornado {
+  readonly meshes: readonly Mesh[];
+  readonly grip: TornadoGrip;
+  /** Seconds, the same for everyone. */
+  clock: () => number = () => Date.now() / 1000;
+  /** In a race every stretch of road has one each turn. */
+  always = false;
+  /** Called with words to show the player. */
+  say: (text: string) => void = () => {};
+  /** The one around now. */
+  moment: Moment | null = null;
+  distance = Infinity;
+  /** How much of the storm is over the jeep, 0..1. */
+  storm = 0;
+  private track: Track | null = null;
+  private called: Track | null = null;
+  private strength = 0;
+  private spin = 0;
+  private told: Track | null = null;
+  private readonly time = uniform(0).setGroup(renderGroup);
+  private readonly shown = uniform(0).setGroup(renderGroup);
+  private readonly streak = uniform(new Color(0xff544d)).setGroup(renderGroup);
+  private readonly dust = uniform(new Color(0xffffff)).setGroup(renderGroup);
+  private readonly lean = uniform(new Vector3()).setGroup(renderGroup);
+  private readonly heat = uniform(1).setGroup(renderGroup);
+  private readonly funnel: Mesh;
+  private readonly puffs: InstancedMesh;
+  private readonly strokes: InstancedMesh;
+  private readonly loot: InstancedMesh[];
+
+  constructor(
+    private readonly land: TornadoLand,
+    physics: Pick<PhysicsWorld, 'eachStep'>,
+    private readonly jeep: Flyer & { readonly travelHeading: number },
+    group: Group,
+    shading: ShadingContext,
+    perlin: Texture,
+    fogColor: Node<'vec3'>,
+    fogFactor: Node<'float'>,
+    /** Share of the flying things and puffs that are drawn. */
+    private readonly plenty: number,
+    onGrip: (e: GripEvent) => void,
+  ) {
+    this.grip = new TornadoGrip(physics, jeep, land, onGrip);
+    this.funnel = this.makeFunnel(perlin, fogColor, fogFactor);
+    const smoke = defaultMaterial(shading, { colorNode: this.dust as unknown as Node<'vec3'>, lightBounce: false });
+    this.puffs = this.many(new IcosahedronGeometry(1, 3), smoke, Math.round(PUFFS * plenty));
+    const line = new MeshBasicNodeMaterial();
+    line.fog = false;
+    line.colorNode = this.streak.mul(this.heat) as unknown as Node<'vec3'>;
+    this.strokes = this.many(new BoxGeometry(0.55, 0.1, 1), line, STROKES);
+    const material = defaultMaterial(shading, { colorNode: attribute('color', 'vec3') as unknown as Node<'vec3'>, lightBounce: false });
+    this.loot = LOOT.map(({ count, shape }) => this.many(shape(), material, Math.max(1, Math.round(count * plenty))));
+    this.meshes = [this.funnel, this.puffs, this.strokes, ...this.loot];
+    for (const m of this.meshes) {
+      m.frustumCulled = false;
+      m.visible = false;
+      group.add(m);
+    }
+    for (const m of [this.funnel, this.strokes]) m.layers.set(1);
+  }
+
+  private many(g: ConstructorParameters<typeof InstancedMesh>[0], material: ConstructorParameters<typeof InstancedMesh>[1], count: number): InstancedMesh {
+    return new InstancedMesh(g, material, count);
+  }
+
+  private makeFunnel(perlin: Texture, fogColor: Node<'vec3'>, fogFactor: Node<'float'>): Mesh {
+    const shape = new CylinderGeometry(1, 1, 1, 48, 28, true).translate(0, 0.5, 0);
+    const m = new MeshBasicNodeMaterial({ transparent: true, side: DoubleSide, depthWrite: true });
+    m.fog = false;
+    // His clock runs at 0.15.
+    const t = this.time.mul(0.15);
+    m.positionNode = Fn(() => {
+      const y = positionLocal.y;
+      const a = atan(positionLocal.z, positionLocal.x);
+      const r = y.sub(0.4).mul(1.7).pow(2).mul(0.95).add(0.22);
+      // His ripples run up it.
+      r.addAssign(sin(y.sub(t.mul(2)).mul(20).add(a.mul(2))).mul(0.045));
+      const wide = r.mul(38);
+      // It leans, and sways a little on the way up.
+      const share = y.pow(1.4);
+      const sway = vec2(sin(y.mul(5).sub(this.time.mul(1.3))), cos(y.mul(4).sub(this.time.mul(1.1)))).mul(y.mul(3.2));
+      return vec3(cos(a).mul(wide).add(this.lean.x.mul(share)).add(sway.x), y.mul(HEIGHT), sin(a).mul(wide).add(this.lean.z.mul(share)).add(sway.y));
+    })() as unknown as Node<'vec3'>;
+    m.outputNode = Fn(() => {
+      const n = (speed: number, across: number, along: number, off: number) =>
+        texture(perlin, skewed(uv().sub(t.mul(speed)).add(off) as unknown as Node<'vec2'>, across, along)).r.remap(0.45, 0.7);
+      // Thick in the middle of its height, gone at both ends, and all of it gone as it fades.
+      const y = uv().y.oneMinus().pow(1.35).oneMinus();
+      const body = cos(y.mul(2).add(1).mul(PI)).add(this.shown.mul(4).sub(4)).toVar();
+      // Never closed all over: his streaks show on the thick part too.
+      const light = smoothstep(0, 0.4, n(1.1, 4, 0.5, 0).mul(n(0.7, 10, 2, 0)).add(body.min(0.42)));
+      const dark = step(0.2, n(0.88, 3, 0.4, 0.5).mul(n(0.66, 8, 2, 0.5)).add(body.min(0.15)));
+      const alpha = max(light, dark).toVar();
+      alpha.lessThan(0.02).discard();
+      // A landmark: the haze never takes all of it.
+      const haze = fogFactor.mul(0.8);
+      const glow = mix(this.streak.mul(GLOW), fogColor, haze.mul(0.45));
+      const deep = mix(this.streak.mul(0.05).add(vec3(0.012, 0.008, 0.03)), fogColor, haze);
+      return vec4(mix(glow, deep, dark), alpha);
+    })() as unknown as Node<'vec4'>;
+    const mesh = new Mesh(shape, m);
+    mesh.renderOrder = 5;
+    return mesh;
+  }
+
+  /** Calls one up now, this far off, on its way to the jeep: for a first look, films and tests. */
+  summon(metres = 230): void {
+    const now = this.clock();
+    const side = Math.cos(this.jeep.travelHeading) < 0 ? -1 : 1;
+    const way = side > 0 ? -1 : 1;
+    this.called = { start: now, middle: this.jeep.z + side * metres + (way * PACE * LIFE) / 2, way, weave: [0, 0] };
+  }
+
+  /** What the arrow shows, or null with none about. */
+  get view(): TornadoView | null {
+    const m = this.moment;
+    if (!m || this.strength < 0.02) return null;
+    const { x, z, travelHeading } = this.jeep;
+    return { metres: Math.max(0, this.distance - GRAB), bearing: travelHeading - Math.atan2(m.x - x, m.z - z), near: this.grip.near, growing: m.strength < 0.9 && this.strength < 0.9 };
+  }
+
+  /** Where it is to the right (1) or left (-1), for the ear. */
+  get pan(): number {
+    const v = this.view;
+    return v ? Math.sin(v.bearing) * Math.min(1, v.metres / 25) : 0;
+  }
+
+  /** How loud it is here, 0..1. */
+  get level(): number {
+    return this.moment ? this.strength / (1 + Math.max(0, this.distance - GRAB) / 70) : 0;
+  }
+
+  /** Every frame, before the jeep moves. */
+  step(dt: number, driving: boolean): void {
+    const { jeep, land } = this;
+    const now = this.clock();
+    if (this.called && now > this.called.start + LIFE) this.called = null;
+    const found = this.called ? null : nearestTornado(land.seed, land, now, jeep.x, jeep.z, this.always);
+    const track = this.called ?? found?.track ?? null;
+    // One that is about stays the one shown until it has faded.
+    if (track && (this.strength < 0.02 || !this.track || track === this.called)) this.track = track;
+    else if (track && this.track && track.start === this.track.start && track.middle === this.track.middle) this.track = track;
+    const mine = this.track;
+    const m = mine ? momentOf(mine, land, now) : null;
+    const far = m ? Math.hypot(m.x - jeep.x, m.z - jeep.z) : Infinity;
+    const goal = m && far < NOTICED * 1.15 ? m.strength : 0;
+    // Never there from one frame to the next, even when you drive up to one that has long been going.
+    this.strength += Math.max(-dt, Math.min(dt * 0.6, goal - this.strength));
+    if (goal === 0 && this.strength <= 0.001) {
+      this.strength = 0;
+      this.track = null;
+    }
+    this.moment = this.track ? m : null;
+    this.distance = far;
+    this.grip.on = driving && this.grips;
+    this.grip.follow(this.moment && { ...this.moment, strength: Math.min(this.strength, this.moment.strength) });
+    const [full, none] = SKY;
+    this.storm = this.moment ? this.strength * (1 - Math.min(1, Math.max(0, (far - full) / (none - full)))) : 0;
+    if (this.moment && this.track !== this.told && this.strength > 0.05) {
+      this.told = this.track;
+      if (driving) this.say('Tornado coming. Boost to get away');
+    }
+    for (const mesh of this.meshes) mesh.visible = !!this.moment;
+    if (this.moment) this.draw(this.moment, dt);
+  }
+  /** Off before a race starts. */
+  grips = true;
+
+  private draw(m: Moment, dt: number): void {
+    const { land, strength } = this;
+    this.time.value += dt;
+    this.spin += dt;
+    const ground = land.height(m.x, m.z);
+    this.shown.value = strength;
+    this.lean.value.set(m.leanX, 0, m.leanZ);
+    this.funnel.position.set(m.x, ground - 1.5, m.z);
+    const here = land.biomes(m.x, m.z);
+    _c.setRGB(0, 0, 0);
+    for (const b of BIOMES) if (here[b] > 0.01) {
+      const [r, g, bl] = linear(STREAKS[b]);
+      _c.r += r * here[b];
+      _c.g += g * here[b];
+      _c.b += bl * here[b];
+    }
+    this.streak.value.lerp(_c, Math.min(1, dt * 0.8 + (strength < 0.05 ? 1 : 0)));
+    // It burns up as you come to it, so the last metres are read off the ground.
+    const close = Math.max(0, 1 - Math.max(0, this.distance - GRAB) / (PULL - GRAB));
+    this.heat.value = 1.1 + 2.4 * close * close;
+    this.placeLoot(m, ground);
+    this.placePuffs(m);
+    this.placeStrokes(m);
+  }
+
+  /** The colour of the dust at its foot. */
+  setDust(r: number, g: number, b: number): void {
+    this.dust.value.setRGB(0.3 + r * 0.75, 0.27 + g * 0.75, 0.24 + b * 0.75);
+  }
+
+  private placeLoot(m: Moment, ground: number): void {
+    LOOT.forEach(({ size }, k) => {
+      const mesh = this.loot[k]!;
+      for (let i = 0; i < mesh.count; i++) {
+        const h = (n: number) => hash2(i * 5 + n, k * 31, 77);
+        // Up through the funnel, thrown out at the top, and picked up at the foot again.
+        const rise = (h(0) + this.spin * (0.028 + 0.03 * h(1))) % 1;
+        const up = 2 + rise * HEIGHT * 0.86;
+        const r = radiusAt(up) * (1.04 + 0.3 * h(2)) + 1.5;
+        // Quicker where it is narrow, and the way his streaks turn.
+        const a = h(3) * 6.283 - this.spin * (0.75 + 0.35 * h(1)) - rise * 9;
+        const share = leanShare(up);
+        const big = size * (0.8 + 0.5 * h(4)) * Math.min(1, rise * 9, (1 - rise) * 7) * strengthOf(this.strength);
+        _p.set(m.x + m.leanX * share + Math.cos(a) * r, ground + up, m.z + m.leanZ * share + Math.sin(a) * r);
+        _q.setFromEuler(_e.set(this.spin * (1.1 + h(1)) + h(3) * 6, -a, this.spin * (0.7 + h(2))));
+        mesh.setMatrixAt(i, _m.compose(_p, _q, _s.setScalar(Math.max(0.001, big))));
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    });
+  }
+
+  private placePuffs(m: Moment): void {
+    const { puffs, land } = this;
+    for (let i = 0; i < puffs.count; i++) {
+      const h = (n: number) => hash2(i * 3 + n, 5, 91);
+      // Each is drawn in from outside, round and up into the foot.
+      const life = (h(0) + this.spin * (0.16 + 0.08 * h(1))) % 1;
+      const r = 19 - 12 * life + 4 * h(1);
+      const a = h(2) * 6.283 - this.spin * (0.55 + 0.2 * h(1)) - life * life * 3.4;
+      const x = m.x + Math.cos(a) * r;
+      const z = m.z + Math.sin(a) * r;
+      const size = (1.5 + 2.1 * h(2)) * Math.sin(Math.PI * Math.min(1, life * 1.04)) ** 0.7 * strengthOf(this.strength);
+      _p.set(x, land.height(x, z) + 0.4 + life * life * 13, z);
+      _q.setFromEuler(_e.set(0, a, 0));
+      puffs.setMatrixAt(i, _m.compose(_p, _q, _s.set(size * 1.15, size * 0.85, size * 1.15)));
+    }
+    puffs.instanceMatrix.needsUpdate = true;
+  }
+
+  private placeStrokes(m: Moment): void {
+    const { strokes, land } = this;
+    // Only drawn where you could read them.
+    strokes.visible = this.distance < 260;
+    if (!strokes.visible) return;
+    const r = GRAB + 1.2;
+    const long = ((2 * Math.PI * r) / STROKES) * 0.62;
+    const grown = strengthOf(this.strength);
+    for (let i = 0; i < STROKES; i++) {
+      const a = (i / STROKES) * Math.PI * 2 - this.spin * 0.34;
+      const half = long / 2 / r;
+      const [x0, z0] = [m.x + Math.cos(a - half) * r, m.z + Math.sin(a - half) * r];
+      const [x1, z1] = [m.x + Math.cos(a + half) * r, m.z + Math.sin(a + half) * r];
+      const [y0, y1] = [land.height(x0, z0), land.height(x1, z1)];
+      _p.set((x0 + x1) / 2, (y0 + y1) / 2 + 0.3, (z0 + z1) / 2);
+      _m.lookAt(_s.set(x1, y1, z1), new Vector3(x0, y0, z0), UP);
+      _q.setFromRotationMatrix(_m);
+      strokes.setMatrixAt(i, _m.compose(_p, _q, _s.set(grown, grown, Math.hypot(x1 - x0, y1 - y0, z1 - z0) * grown + 0.001)));
+    }
+    strokes.instanceMatrix.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.grip.dispose();
+    for (const m of this.meshes) {
+      m.removeFromParent();
+      m.geometry.dispose();
+      (m.material as { dispose(): void }).dispose();
+      if (m instanceof InstancedMesh) m.dispose();
+    }
+  }
+}
+
+const UP = new Vector3(0, 1, 0);
+/** What is round the funnel grows in once the funnel shows. */
+const strengthOf = (s: number) => Math.max(0.001, Math.min(1, (s - 0.25) / 0.6));

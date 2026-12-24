@@ -15,6 +15,7 @@
  *   ping when it is let go square.
  * - Air-time score: a soft chime each time the jump reaches a new tier, two
  *   rising notes when the landing scores, a falling one after a wipe-out.
+ * - Tornado: a deep roar from its side, and a howl.
  * - Weather: rain on the ground, thunder after each strike, cold wind in snow,
  *   and a faint breeze over the fields the rest of the time.
  */
@@ -58,6 +59,9 @@ export interface SoundState {
   weather: string;
   /** 0..1 how much snow lies on the ground (the season). */
   snow: number;
+  /** 0..1 how loud the tornado is here, and which side it is on (-1 left, 1 right). */
+  tornado?: number;
+  tornadoPan?: number;
 }
 
 /** Top speed of each made-up gear, m/s. */
@@ -80,6 +84,8 @@ export class JeepSound {
     rainLow: Bed;
     snow: Bed;
     breeze: Bed;
+    roar: Bed;
+    howl: Bed;
   } | null = null;
   private gear = 0;
   private lastSpeed = 0;
@@ -213,6 +219,13 @@ export class JeepSound {
     const gust = 0.6 + 0.4 * Math.sin(this.clock * 0.7) * Math.sin(this.clock * 0.23 + 1);
     b.snow.set(cold * 0.14 * gust, 260 + gust * 180, 0.5);
     b.breeze.set(0.035 * (1 - s.rain) * (1 - cold), 320, 1);
+    // The tornado: a deep roar that opens up as it comes near, and a howl over it that rises and falls.
+    const storm = s.tornado ?? 0;
+    const side = 0.7 * (s.tornadoPan ?? 0);
+    b.roar.set(0.5 * storm, 110 + 420 * storm, 0.25);
+    b.howl.set(0.17 * storm ** 1.6, 420 + 260 * storm + 130 * Math.sin(this.clock * 1.1) * Math.sin(this.clock * 0.43), 0.3);
+    b.roar.pan.pan.setTargetAtTime(side * 0.6, t, 0.15);
+    b.howl.pan.pan.setTargetAtTime(side, t, 0.15);
     if (this.strikes >= 0 && s.strikes > this.strikes) this.thunder();
     this.strikes = s.strikes;
     if (this.blasts >= 0 && s.blasts > this.blasts) this.boom(s.blastLevel, s.pace);
@@ -277,6 +290,8 @@ export class JeepSound {
       rainLow: bed("pink", "lowpass", 500, 0.5)!,
       snow: bed("pink", "lowpass", 300, 0.8)!,
       breeze: bed("pink", "bandpass", 320, 0.5)!,
+      roar: bed("brown", "lowpass", 140, 0.8)!,
+      howl: bed("pink", "bandpass", 450, 5)!,
     };
   }
 

@@ -139,6 +139,7 @@ import { Leaves } from "../effects/leaves";
 import { WindLines } from "../effects/wind-lines";
 import { mixAir, mixColour } from "../world/biomes";
 import { BOMBS } from "../world/bombs";
+import { Tornado } from "../effects/tornado";
 import { Toys } from "../effects/toys";
 import { FriendBodies } from "../physics/friends";
 import { MASS } from "../vehicle/vehicle";
@@ -285,6 +286,8 @@ export interface Demo {
   readonly others: OtherJeeps;
   /** Footballs and bowling. */
   readonly toys: Toys;
+  /** The tornado around now, if any. */
+  readonly tornado: Tornado;
   /** The race's next checkpoints. */
   readonly gates: Gates;
   /** Puts the jeep down anywhere, with the land there built at once. */
@@ -719,6 +722,13 @@ export async function createDemo(
     knockHollow = hollow;
   };
   const toys = new Toys(world, vehicle.physics, vehicle, effects, shading, quality.shadowMap > 0, explosions, knock);
+  const tornado = new Tornado(
+    world, vehicle.physics, vehicle, effects, shading, props.foliage.perlin, haze.color, fogFactor, quality.name === "low" ? 0.5 : 1,
+    (e) => {
+      camRollSpeed += (e === "taken" ? 0.7 : 1.1) * (Math.random() < 0.5 ? -1 : 1);
+      leaves.blow(vehicle.x, vehicle.z, 26);
+    },
+  );
   const friendBodies = new FriendBodies(vehicle.physics, vehicle, MASS);
   friendBodies.onBump = ({ x, y, z, speed }) => {
     const hard = Math.min(1, speed / 25);
@@ -844,6 +854,7 @@ export async function createDemo(
     const dt = slowMotion.step(real);
     friendBodies.follow(others.followed, dt);
     vehicle.airControl = !autopilot;
+    tornado.step(dt, !autopilot);
     castles.step(Date.now() / 1000, dt, vehicle.x, vehicle.z);
     vehicle.update(
       dt,
@@ -909,10 +920,12 @@ export async function createDemo(
       remapClamp(w.clouds, 0.1, 1, 0, 0.8) +
       0.2 * remapClamp(w.lightning, 0, 0.9, 0, 1);
     cycle.flash = lightnings.flash;
+    cycle.storm = tornado.storm;
+    if (tornado.moment) tornado.setDust(...mixColour(world.biomes(tornado.moment.x, tornado.moment.z), "floor"));
     // His Wind.js: the wind's strength follows the weather.
-    props.foliage.wind.strength.value = remapClamp(w.wind, 0, 1, 0.25, 1.1);
+    props.foliage.wind.strength.value = remapClamp(w.wind, 0, 1, 0.25, 1.1) + 0.9 * tornado.storm;
     const blow = props.foliage.wind.direction.value;
-    windLines.step(dt, vehicle.x + vehicle.forwardX * 8, vehicle.z + vehicle.forwardZ * 8, Math.max(0, w.wind), blow.x, blow.y);
+    windLines.step(dt, vehicle.x + vehicle.forwardX * 8, vehicle.z + vehicle.forwardZ * 8, Math.max(0, w.wind, tornado.storm), blow.x, blow.y);
     // Ours: the ground gets wet in the rain and dries more slowly.
     const rainy = Math.min(1, w.rain * 1.4);
     const wetGoal = rainy * (w.snow > 0.3 ? 0.25 : 1);
@@ -1269,6 +1282,8 @@ export async function createDemo(
         pace: slowMotion.pace,
         weather: weatherLabel(local.state),
         snow: seasons.state.snow,
+        tornado: tornado.level,
+        tornadoPan: tornado.pan,
       }, dt);
     }),
     photo: new GpuLayer((r) => takeShot(r)),
@@ -1454,7 +1469,7 @@ export async function createDemo(
   );
   grass.layout();
   // Compile the rain, the lightning and the fire now, so the first storm or blast does not stall a frame.
-  const weatherMeshes = [rain.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), ...Object.values(toys.meshes), windLines.mesh];
+  const weatherMeshes = [rain.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), ...Object.values(toys.meshes), windLines.mesh, ...tornado.meshes];
   const shown = weatherMeshes.map((m) => m.visible);
   for (const m of weatherMeshes) m.visible = true;
   // A layer that fails here is compiled by its first drawing instead.
@@ -1524,6 +1539,7 @@ export async function createDemo(
     setPaint: (hex) => jeep.setPaint(hex),
     others,
     toys,
+    tornado,
     gates,
     teleport(x, z, heading) {
       const far = Math.hypot(x - vehicle.x, z - vehicle.z) > 60;
@@ -1671,6 +1687,7 @@ export async function createDemo(
       lightnings.dispose();
       bombs.dispose();
       toys.dispose();
+      tornado.dispose();
       friendBodies.dispose();
       balloon.dispose();
       explosions.dispose();

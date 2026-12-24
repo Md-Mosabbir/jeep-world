@@ -1,0 +1,89 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { TornadoGrip, type GripEvent } from '../../src/game/effects/tornado-grip';
+import { loadRapier } from '../../src/game/physics/rapier';
+import { Vehicle, type DriveInput } from '../../src/game/vehicle';
+import { World } from '../../src/game/scene/terrain';
+import { GRAB, LIFE, PULL, WARNING, momentOf, nearestTornado, strengthAt, trackOf, windAt, type Moment } from '../../src/game/world/tornado';
+
+const world = new World(1337);
+const idle: DriveInput = { throttle: 0, steer: 0 };
+const still = (x: number, z: number, strength = 1): Moment => ({ x, z, vx: 0, vz: 0, leanX: 0, leanZ: 0, strength });
+const ground = { up: 0, airborne: false, boosting: false };
+
+beforeAll(loadRapier);
+
+describe('the path of the tornado', () => {
+  it('is the same for everyone and moves smoothly', () => {
+    const track = trackOf(1337, 0, 5, true)!;
+    expect(trackOf(1337, 0, 5, true)).toEqual(track);
+    let last = momentOf(track, world, track.start);
+    for (let t = 0.1; t < LIFE; t += 0.1) {
+      const m = momentOf(track, world, track.start + t);
+      expect(Math.hypot(m.x - last.x, m.z - last.z)).toBeLessThan(3.2);
+      expect(Math.abs(m.x - world.roadX(m.z))).toBeLessThan(48);
+      last = m;
+    }
+  });
+
+  it('warns before it is grown, and goes quietly', () => {
+    const track = trackOf(1, 0, 0, true)!;
+    expect(strengthAt(track, track.start - 1)).toBe(0);
+    expect(strengthAt(track, track.start + WARNING / 2)).toBeCloseTo(0.5);
+    expect(strengthAt(track, track.start + WARNING + 1)).toBe(1);
+    expect(strengthAt(track, track.start + LIFE)).toBe(0);
+    expect(windAt(still(0, 0, 0.5), 5, 0, ground).near).toBe(0);
+  });
+
+  it('comes now and then, and in a race every turn', () => {
+    const seen = (always: boolean) => {
+      let n = 0;
+      for (let t = 0; t < 17000; t += 5) if (nearestTornado(1337, world, t, world.roadX(450), 450, always)) n++;
+      return n / 3400;
+    };
+    expect(seen(false)).toBeGreaterThan(0.2);
+    expect(seen(false)).toBeLessThan(seen(true));
+  });
+});
+
+describe('its wind', () => {
+  it('pulls in and round, harder in the sky, and boost holds against it', () => {
+    const at = GRAB + 12;
+    const w = windAt(still(0, 0), at, 0, ground);
+    expect(w.ax).toBeLessThan(0);
+    expect(w.az).toBeLessThan(0);
+    expect(windAt(still(0, 0), at, 0, { ...ground, airborne: true }).ax).toBeLessThan(w.ax * 1.4);
+    expect(windAt(still(0, 0), at, 0, { ...ground, boosting: true }).ax).toBeGreaterThan(w.ax * 0.5);
+    expect(windAt(still(0, 0), PULL + 1, 0, ground).near).toBe(0);
+  });
+
+  const meet = (input: Partial<DriveInput>, off: number, seconds = 14) => {
+    const v = new Vehicle(world);
+    v.placeOnRoad(300);
+    const heard: GripEvent[] = [];
+    const grip = new TornadoGrip(v.physics, v, world, e => heard.push(e), () => 0.5);
+    for (let i = 0; i < 40; i++) v.update(1 / 60, idle);
+    const from = [v.x, v.z];
+    const m = still(v.x - v.forwardX * off, v.z - v.forwardZ * off);
+    let top = 0;
+    for (let i = 0; i < seconds * 60; i++) {
+      grip.follow(m);
+      v.update(1 / 60, { ...idle, ...input });
+      top = Math.max(top, v.y - world.height(v.x, v.z));
+    }
+    return { v, heard, top, far: Math.hypot(v.x - from[0]!, v.z - from[1]!) };
+  };
+
+  it('takes a jeep that sits in it up high and throws it far, onto the road', () => {
+    const { v, heard, top, far } = meet({}, 10, 10);
+    expect(heard).toEqual(['taken', 'thrown']);
+    expect(top).toBeGreaterThan(18);
+    expect(far).toBeGreaterThan(45);
+    expect(Math.abs(v.x - world.roadX(v.z))).toBeLessThan(25);
+  });
+
+  it('lets a boosting jeep drive away', () => {
+    const { heard, far } = meet({ throttle: 1, boost: true }, GRAB + 8, 5);
+    expect(heard).toEqual([]);
+    expect(far).toBeGreaterThan(60);
+  });
+});

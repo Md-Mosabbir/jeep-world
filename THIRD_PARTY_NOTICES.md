@@ -40,6 +40,9 @@ folio-2025, and include material taken from it:
   ball of fire and its shader), `Time.js` (bullet time and its numbers),
   `WindLines.js` with `WindLineGeometry.js`, and the behaviour of `Leaves.js`.
   The crate models and all sounds are our own.
+- `src/game/effects/tornado.ts` ports the look of his tornado
+  (`World/VisualTornado.js`: the twisted cylinder and its two scrolling
+  noises), and `src/game/scene/daycycle.ts` his storm sky (`Tornado.js`).
 - `src/game/scene/tracks.ts` ports his `Tracks.js` (the `Track` sample
   history and ribbon shader, and the `Tracks` render target and top-down
   camera) and the way his `World/Terrain.js` lowers the grass where the wheels
@@ -188,7 +191,11 @@ bales and power poles (`src/game/world/farmyard.ts`, `src/game/scene/bale.ts`,
 `src/game/scene/power-line.ts`, `windPumpGeometry` in `src/game/scene/kit.ts`),
 the jeep's lacquer (`jeepCoat` in `src/game/scene/wet.ts`) and the soft shadow
 under it (`src/game/scene/contact-shadow.ts`) follow its code, rebuilt in our
-own shapes and flat colours.
+own shapes and flat colours. The tornado (`src/game/world/tornado.ts`,
+`src/game/effects/tornado.ts`, `tornado-grip.ts`, `tornado-shapes.ts`) takes
+these ideas from it: a path worked out from a seed and the clock, a funnel that
+leans the way it will turn, farm things flying round in it, a line of strokes on
+the ground where it takes you, and the ride round before the throw.
 
 The moving, hard-cut noise on the lakes follows Roystan Ross's toon water
 (https://github.com/IronWarrior/ToonWaterShader, Unlicense).

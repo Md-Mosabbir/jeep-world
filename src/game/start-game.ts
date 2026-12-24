@@ -2,9 +2,10 @@
  * Starts the whole game inside an element and hands back a way to stop it.
  * This is the only file the React side needs.
  *
- * ?renderer=webgl|webgpu picks the backend.
+ * ?renderer=webgl|webgpu picks the backend. ?tornado calls up a tornado as soon as you drive.
  */
 import { mountFullscreen } from './fullscreen';
+import type { TornadoView } from './effects/tornado';
 import { loadBindings, type Bindings } from './input/bindings';
 import { attachControls } from './input/controls';
 import { startScene } from './live';
@@ -32,6 +33,8 @@ export interface Game {
   setBindings(b: Bindings): void;
   /** Frame rate and what each job costs, for the stats view. */
   stats: () => Stats;
+  /** The tornado around now, for the arrow to it. */
+  tornado: () => TornadoView | null;
   /** The air-time score right now. */
   air: () => AirView;
   /** Friends and races. */
@@ -129,11 +132,13 @@ export async function startGame(stage: HTMLElement, { quality, at, onFault }: Ga
   (window as unknown as { jeepWorld?: typeof run }).jeepWorld = run;
 
   const { vehicle } = demo;
+  let summon = params.has('tornado');
   return {
     session: friends,
     world: demo.world,
     where: () => ({ x: vehicle.x, z: vehicle.z, heading: vehicle.heading }),
     stats: () => readStats(run),
+    tornado: () => demo.tornado.view,
     air: () => demo.air,
     readout: () => ({
       boost: vehicle.boost.level,
@@ -144,6 +149,10 @@ export async function startGame(stage: HTMLElement, { quality, at, onFault }: Ga
     setPlaying(on) {
       friends.setPlaying(on);
       controls.setEnabled(on);
+      if (on && summon) {
+        summon = false;
+        demo.tornado.summon();
+      }
       if (on) canvas.focus({ preventScroll: true });
     },
     setBindings: b => controls.setBindings(b),

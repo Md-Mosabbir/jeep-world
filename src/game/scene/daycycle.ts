@@ -118,6 +118,12 @@ const STOPS: [number, Preset][] = [
   [1, DAY],
 ];
 
+/** The sky while a tornado is near: Bruno Simon's storm colours (Tornado.js); the sky's own two are ours. */
+const STORM = {
+  light: linear(0xff4141).map(v => v * 1.35), shadow: linear(0x4e009c), fog: linear(0x3e53ff), fogB: linear(0xff4ce4),
+  skyTop: linear(0x2a1f6e), horizon: linear(0xb04fc8),
+};
+
 /** One full day, in seconds (his is four minutes too). */
 export const DAY_LENGTH = 240;
 
@@ -185,6 +191,9 @@ export class DayCycle {
    */
   overcast = 0;
   flash = 0;
+
+  /** 0..1: how much of the tornado's storm sky is over us. */
+  storm = 0;
 
   /** The air of the land around, over the time of day's; null in lands that have none of their own. */
   place: Air | null = null;
@@ -256,6 +265,7 @@ export class DayCycle {
     this.night.value = Math.max(mixN(A.night, B.night), dark);
     this.sunDisc.value = mixN(A.sunDisc, B.sunDisc) * (1 - dark);
     if (this.overcast > 0 || this.flash > 0) this.weather(k);
+    if (this.storm > 0) this.brew(this.storm, k);
     const s = this.state;
     s.progress = p;
     s.night = this.night.value;
@@ -272,6 +282,20 @@ export class DayCycle {
     for (const [to, c] of [[this.skyTop, p.skyTop], [this.horizon, p.horizon], [this.fog, p.fog], [this.fogB, p.fogB]] as const)
       to.value.set(to.value.x * keep + c[0] * dim, to.value.y * keep + c[1] * dim, to.value.z * keep + c[2] * dim);
     this.fogColor.setRGB(this.fog.value.x, this.fog.value.y, this.fog.value.z);
+  }
+
+  /** The storm sky, over everything else. */
+  private brew(amount: number, k: number): void {
+    const to = (v: Vector3, c: readonly number[], share: number, by = 1) => v.lerp(tmp.set(c[0]! * by, c[1]! * by, c[2]! * by), share);
+    to(this.fog.value, STORM.fog, amount * 0.7);
+    to(this.fogB.value, STORM.fogB, amount * 0.6);
+    to(this.skyTop.value, STORM.skyTop, amount * 0.8);
+    to(this.horizon.value, STORM.horizon, amount * 0.65);
+    to(this.shadow.value, STORM.shadow, amount * 0.4);
+    // Not all the way to his red, or the land loses its own colours.
+    to(this.light.value, STORM.light, amount * 0.22, k);
+    this.fogColor.setRGB(this.fog.value.x, this.fog.value.y, this.fog.value.z);
+    this.sunDisc.value *= 1 - amount;
   }
 
   /** Ours: clouds and lightning on top of the time of day. */

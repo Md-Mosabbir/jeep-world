@@ -1,0 +1,7 @@
+.arrow { --side: 0; position: absolute; top: 176px; left: calc(50% + var(--side) * (50% - 92px)); transform: translateX(-50%); z-index: 3; display: flex;
+  align-items: center; gap: 9px; padding: 6px 12px 6px 10px; border-radius: 8px; background: rgba(29, 29, 29, 0.72); color: #fff;
+  font: 600 16px/24px var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.arrow[hidden] { display: none; }
+.arrow[data-danger='true'] { background: #d8321f; }
+.funnel { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 3.4; stroke-linecap: round; }
+.way { width: 18px; height: 18px; fill: currentColor; }

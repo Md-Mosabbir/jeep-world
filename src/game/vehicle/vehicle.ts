@@ -272,6 +272,12 @@ export class Vehicle {
     return push * share;
   }
 
+  /** Changes its speed (m/s) and its spin (rad/s) at once: the tornado's wind. */
+  shove(by: V3, spin?: V3): void {
+    this.body.setLinvel(xyz(add(v3(this.body.linvel()), by)), true);
+    if (spin) this.body.setAngvel(xyz(add(v3(this.body.angvel()), spin)), true);
+  }
+
   /** World x, z of a point in the jeep's frame, on the ground plane. */
   toWorld(across: number, forward: number): [number, number] {
     const s = this.forwardX;
