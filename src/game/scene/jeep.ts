@@ -166,7 +166,7 @@ export interface JeepPose {
 export class JeepModel {
   readonly root = new Group();
   /** The model's own frame (nose along +x), turned to face +z. */
-  private readonly body = new Group();
+  readonly body = new Group();
   /**
    * Each wheel turns in its holder (steering); the holder rides up and down
    * with the suspension and carries the wheel's guard.

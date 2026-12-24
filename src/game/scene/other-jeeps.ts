@@ -61,6 +61,16 @@ export class OtherJeeps {
     return p ? { x: p[0], y: p[1], z: p[2] } : null;
   }
 
+  /** The friend's jeep closest to here, or null. */
+  nearest(x: number, z: number): JeepModel | null {
+    let [best, least] = [null as JeepModel | null, Infinity];
+    for (const { model } of this.jeeps.values()) {
+      const d = Math.hypot(model.root.position.x - x, model.root.position.z - z);
+      if (d < least) [best, least] = [model, d];
+    }
+    return best;
+  }
+
   /** Friends' jeeps, for what they can set off. */
   *touching(): Generator<Toucher> {
     for (const { motion: { shown: s, known } } of this.jeeps.values())

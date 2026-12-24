@@ -88,6 +88,7 @@ import {
 import { QUALITY, type Quality } from "./quality";
 import { readModels } from "./models";
 import { createSky } from "./sky";
+import { GrassMask } from "./grass-mask";
 import { Track, Tracks } from "./tracks";
 import { Boost } from "./boost";
 import { BOARDS, Boards, type NearBoard } from "./boards";
@@ -616,6 +617,8 @@ export async function createDemo(
   });
   field.waterMaterial = water;
 
+  // Our jeep, and the friend's that is closest.
+  const grassMask = new GrassMask(2);
   const grass = new GrassRings(world, scene as unknown as Group, quality.grass, {
     bladeFor: quality.grass.bladeFor,
     fieldSize: grassWidth,
@@ -626,6 +629,7 @@ export async function createDemo(
     perlin: props.foliage.perlin,
     center: grassCenter,
     tracks: (xz) => tracks.node(xz),
+    mask: grassMask,
   });
   field.onSwap = (c) => {
     snowCover.born(c, c.snow);
@@ -640,6 +644,8 @@ export async function createDemo(
   );
   const jeep = new JeepModel(await jeepData, shading, jeepWet);
   scene.add(jeep.root);
+  grassMask.add(jeep.body);
+  let masked: JeepModel | null = null;
   const others = new OtherJeeps(scene, await jeepData, shading, jeepWet);
   const gates = new Gates(scene, world);
   const boost = new Boost(scene as unknown as Group);
@@ -969,6 +975,13 @@ export async function createDemo(
     jeep.brake.value += ((vehicle.braking ? 1 : 0) - jeep.brake.value) * Math.min(1, dt * 14);
     jeep.sync(vehicle);
     others.update(camera.position, jeep.lightTint, (code) => friendBodies.offset(code));
+    const friend = others.nearest(vehicle.x, vehicle.z);
+    if (friend !== masked) {
+      if (masked) grassMask.remove(masked.body);
+      if (friend) grassMask.add(friend.body);
+      masked = friend;
+    }
+    grassMask.update();
     gates.update(t);
     // Wheel samples every frame (his VisualVehicle update); the picture is redrawn by the job.
     for (let i = 0; i < WHEELS.length; i++) {

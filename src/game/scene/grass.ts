@@ -25,6 +25,7 @@
  * leash: it stays put until the jeep has gone LEASH metres from it, so turning,
  * rolling or dancing on the spot never moves the edge of the grass.
  */
+import type { GrassMask } from "./grass-mask";
 import {
   Box3,
   BufferAttribute,
@@ -129,6 +130,8 @@ export interface GrassOptions {
   center?: UniformNode<"vec2", Vector2>;
   /** Bruno's wheel tracks: 0..1 for how much the ground at (x, z) was driven over. */
   tracks?: (xz: Node<"vec2">) => Node<"float">;
+  /** What the grass must not come up through: the jeep. */
+  mask?: GrassMask;
 }
 
 /**
@@ -403,7 +406,7 @@ export class Grass {
 
       // Height (his).
       const heightVariation = texture(opts.perlin, xz.mul(0.0321)).r.add(0.5);
-      const height = float(bladeHeight)
+      const free = float(bladeHeight)
         .mul(
           attribute("heightRandomness", "float")
             .mul(bladeHeightRandomness)
@@ -411,8 +414,10 @@ export class Grass {
         )
         .mul(heightVariation)
         .mul(grass)
-        .mul(tall)
-        .toVar();
+        .mul(tall) as unknown as Node<"float">;
+      const height = (
+        opts.mask ? opts.mask.limit(worldPosition as unknown as Node<"vec3">, free) : free
+      ).toVar();
 
       // Shape (his): tip (0, 1), left (1, 0), right (-1, 0), picked by vertex index.
       const shapeX = vertexLoopIndex
