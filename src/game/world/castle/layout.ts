@@ -221,12 +221,12 @@ export function bankPath(corner = 4): { x: number; z: number; nx: number; nz: nu
   return out;
 }
 
-/** Whether the castle, its moat or its way in covers this ground, so no grass grows through. */
-export function underCastle(s: Pick<Structure, 'x' | 'z' | 'yaw'>, x: number, z: number): boolean {
+/** Whether the castle, its moat or its way in (kept clear as far as `way`) covers this ground. */
+export function underCastle(s: Pick<Structure, 'x' | 'z' | 'yaw'>, x: number, z: number, way = 53): boolean {
   const [c, n] = [Math.cos(s.yaw), Math.sin(s.yaw)];
   const [ox, oz] = [x - s.x, z - s.z];
   const [lx, lz] = [Math.abs(ox * c - oz * n), oz * c + ox * n];
-  return Math.hypot(Math.max(0, lx - 24.5), Math.max(0, Math.abs(lz) - 24.5)) < 15 || (lx < 5.8 && lz > 0 && lz < 53);
+  return Math.hypot(Math.max(0, lx - 24.5), Math.max(0, Math.abs(lz) - 24.5)) < 15 || (lx < 5.8 && lz > 0 && lz < way);
 }
 
 /** The corners of a slope: eight points, the low end first. */

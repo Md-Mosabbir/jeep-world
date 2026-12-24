@@ -399,9 +399,9 @@ export class World {
     const d = Math.abs(this.roadDistance(x, z));
     if (d < ROAD_HALF_WIDTH + 0.6 + this.n3.noise(x / 3, z / 3) * 0.5) return 'dirt';
     if (normalY < 0.7 + this.n3.noise(x / 9, z / 9) * 0.04) return 'rock';
+    if (this.sites.structuresNear(x, z, 45).some(s => isCastle(s.kind) && underCastle(s, x, z))) return 'dirt';
     const land = SPECS[this.biome(x, z)].ground;
     if (land !== 'grass') return land;
-    if (this.sites.structuresNear(x, z, 45).some(s => isCastle(s.kind) && underCastle(s, x, z))) return 'dirt';
     if (this.n2.noise(x / 150, z / 150) + this.n3.noise(x / 31, z / 31) * 0.25 > 0.35) return 'dry';
     return 'grass';
   }
@@ -429,7 +429,7 @@ export class World {
     if (Math.abs(this.roadDistance(x, z)) <= ROAD_HALF_WIDTH + 2.5) return false;
     const w = this.water(x, z);
     if (w && w.d <= 1.2) return false;
-    if (this.sites.structuresNear(x, z, 45).some(s => Math.hypot(x - s.x, z - s.z) < s.radius + 3)) return false;
+    if (this.sites.structuresNear(x, z, 45).some(s => Math.hypot(x - s.x, z - s.z) < s.radius + 3 || (isCastle(s.kind) && underCastle(s, x, z, 78)))) return false;
     return !this.caveAt(x, z);
   }
 
