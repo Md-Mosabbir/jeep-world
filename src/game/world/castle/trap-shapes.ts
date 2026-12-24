@@ -12,12 +12,26 @@ const GOLD: Finish = { colour: 0xffc53d, bevel: 0.05, foot: -99 };
 const LAMP: Finish = { colour: 0xff3a1c, stuff: 'lamp', foot: -99 };
 const DARK: Finish = { colour: 0x2c2238, foot: -99, bevel: 0 };
 
+export interface TrapShapes {
+  mesher: Mesher;
+  first: number[];
+  count: number;
+}
+
 /**
  * All traps of a castle in one mesh. Part 0 is what stands still but belongs
  * to a trap (frames, lamps); then two numbers for each trap's own parts follow.
  * `lamps` says which trap each part belongs to, so its lamp knows when to glow.
  */
-export function trapShapes(plan: CastlePlan): { mesher: Mesher; first: number[]; count: number } {
+export function trapShapes(plan: CastlePlan): TrapShapes {
+  const steps = trapSteps(plan);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** The same a little at a time. */
+export function* trapSteps(plan: CastlePlan): Generator<void, TrapShapes> {
   const m = new Mesher(true, plan.mirror);
   const wood: Finish = { colour: plan.colours.wood, stuff: 'wood', bevel: 0.06, foot: -99 };
   const beam: Finish = { ...wood, colour: 0x6b4430 };
@@ -44,36 +58,36 @@ export function trapShapes(plan: CastlePlan): { mesher: Mesher; first: number[];
       for (let i = 0; i < 9; i++) {
         const x = (i - 4) * 0.92;
         m.box(x - 0.11, x + 0.11, 0.45, 5.6, -0.11, 0.11, IRON);
-        m.lathe(x, 0, [[0, 0], [0.16, 0.46]], STEEL, 4, true);
+        m.lathe(x, 0, [[0, 0], [0.16, 0.46]], STEEL, 8);
       }
       for (let j = 0; j < 5; j++) m.box(-3.95, 3.95, 0.75 + j * 1.05, 0.95 + j * 1.05, -0.17, 0.17, j % 2 ? { ...IRON, colour: 0x5d5462 } : IRON);
     },
     spikes: () => {
       for (let i = 0; i < 8; i++)
-        for (let j = 0; j < 6; j++) m.lathe((i - 3.5) * 0.82, (j - 2.5) * 0.76, [[0.17, 0], [0.15, 0.25, IRON], [0, 1.25, STEEL]], IRON, 6);
+        for (let j = 0; j < 6; j++) m.lathe((i - 3.5) * 0.82, (j - 2.5) * 0.76, [[0.17, 0], [0.15, 0.25, IRON], [0, 1.25, STEEL]], IRON, 9);
     },
     ball: () => {
-      const rings = Array.from({ length: 9 }, (_, i) => {
-        const a = (i / 8 - 0.5) * Math.PI;
+      const rings = Array.from({ length: 13 }, (_, i) => {
+        const a = (i / 12 - 0.5) * Math.PI;
         return [Math.cos(a) * BALL, Math.sin(a) * BALL] as const;
       });
-      m.lathe(0, 0, rings, { colour: plan.colours.base, stuff: 'stone', foot: -99 }, 16, false, (i, y) => (Math.abs(y) > BALL * 0.98 ? 0 : 0.09 * Math.sin(i * 5.1 + y * 6)));
+      m.lathe(0, 0, rings, { colour: plan.colours.base, stuff: 'stone', foot: -99 }, 20, (i, y) => (Math.abs(y) > BALL * 0.98 ? 0 : 0.09 * Math.sin(i * 5.1 + y * 6)));
       for (let i = 0; i < 9; i++) m.in(0, 0, 0, i * 0.7, () => m.box(-0.28, 0.28, (i % 3) * 0.55 - 0.8, (i % 3) * 0.55 - 0.35, BALL * 0.8, BALL * 1.02, { ...trim, bevel: 0.1 }));
     },
     hammer: () => {
       m.box(-0.14, 0.14, -HAMMER + 0.6, 0.3, -0.14, 0.14, beam);
       for (const y of [-1.2, -3.2, -5]) m.box(-0.19, 0.19, y, y + 0.22, -0.19, 0.19, IRON);
       // The head: a barrel of iron-bound wood with steel faces.
-      m.box(-1.15, 1.15, -HAMMER - 0.72, -HAMMER + 0.72, -0.72, 0.72, { ...wood, colour: 0x7d4a34, bevel: 0.22 });
+      m.box(-1.15, 1.15, -HAMMER - 0.72, -HAMMER + 0.72, -0.72, 0.72, { ...wood, colour: 0x7d4a34, bevel: 0.3 });
       for (const s of [-1, 1]) {
-        m.box(s * 1.2 - 0.22, s * 1.2 + 0.22, -HAMMER - 0.82, -HAMMER + 0.82, -0.82, 0.82, { ...STEEL, bevel: 0.2 });
+        m.box(s * 1.2 - 0.22, s * 1.2 + 0.22, -HAMMER - 0.82, -HAMMER + 0.82, -0.82, 0.82, { ...STEEL, bevel: 0.26 });
         m.box(s * 0.55 - 0.09, s * 0.55 + 0.09, -HAMMER - 0.77, -HAMMER + 0.77, -0.77, 0.77, IRON);
       }
       m.box(-0.32, 0.32, -0.32, 0.32, -0.4, 0.4, GOLD);
     },
     stomper: () => {
       const { half: h, height } = STOMPER;
-      m.box(-h, h, 0.35, height, -h, h, { ...stone, stuff: 'stone', bevel: 0.24 });
+      m.box(-h, h, 0.35, height, -h, h, { ...stone, stuff: 'stone', bevel: 0.32 });
       m.box(-h - 0.12, h + 0.12, 0, 0.45, -h - 0.12, h + 0.12, { ...IRON, bevel: 0.14 });
       m.box(-h - 0.08, h + 0.08, height - 0.4, height, -h - 0.08, h + 0.08, { ...trim, bevel: 0.14 });
       m.box(-0.35, 0.35, height, height + 6.5, -0.35, 0.35, beam);
@@ -111,10 +125,10 @@ export function trapShapes(plan: CastlePlan): { mesher: Mesher; first: number[];
   // What stands still by each trap. Drawn as that trap's first part's neighbour, in the castle's own frame.
   const lampPost = (x: number, y: number, z: number) => {
     m.lathe(x, z, [[0.2, y], [0.1, y + 0.2], [0.08, y + 1.5], [0.22, y + 1.6], [0.22, y + 1.7]], IRON, 8);
-    m.lathe(x, z, [[0.12, y + 1.7], [0.24, y + 1.95], [0.16, y + 2.2], [0, y + 2.3]], LAMP, 8);
+    m.lathe(x, z, [[0.13, y + 1.7], [0.22, y + 1.8], [0.26, y + 1.94], [0.24, y + 2.08], [0.15, y + 2.21], [0, y + 2.28]], LAMP, 14);
   };
   const lamp = (x: number, y: number, z: number, r = 0.22) => {
-    m.lathe(x, z, [[r * 0.5, y - r], [r, y], [r * 0.7, y + r * 0.8], [0, y + r]], LAMP, 8);
+    m.lathe(x, z, [[r * 0.4, y - r], [r * 0.86, y - r * 0.5], [r, y], [r * 0.86, y + r * 0.5], [r * 0.5, y + r * 0.86], [0, y + r]], LAMP, 14);
     m.lathe(x, z, [[r * 0.9, y - r * 1.4], [r * 0.9, y - r]], IRON, 8);
   };
   const fixtures = (t: Trap) => {
@@ -185,7 +199,7 @@ export function trapShapes(plan: CastlePlan): { mesher: Mesher; first: number[];
           const at = x + s * 4.1;
           m.box(at - 0.55, at + 0.55, y, y + 0.6, z - 0.55, z + 0.55, { ...stone, stuff: 'stone' });
           m.box(at - 0.42, at + 0.42, y + 0.6, y + 1.65, z - 0.42, z + 0.42, { ...IRON, bevel: 0.18 });
-          m.lathe(at, z, [[0.3, y + 1.6], [0.2, y + 1.9], [0, y + 2.3]], GOLD, 6);
+          m.lathe(at, z, [[0.3, y + 1.6], [0.2, y + 1.9], [0, y + 2.3]], GOLD, 10);
           m.box(Math.min(at, at - s * 0.75), Math.max(at, at - s * 0.75), y + 0.8, y + 0.98, z - 0.28, z + 0.28, { ...IRON, bevel: 0.05 });
           m.box(Math.min(at, at - s * 0.8), Math.max(at, at - s * 0.8), y + 1.25, y + 1.5, z - 0.3, z + 0.3, { ...IRON, bevel: 0.08 });
           for (const q of [-1, 1]) m.box(at - s * 0.35 - 0.1, at - s * 0.35 + 0.1, y + 1.48, y + 1.66, z + q * 0.2 - 0.08, z + q * 0.2 + 0.08, LAMP);
@@ -195,7 +209,7 @@ export function trapShapes(plan: CastlePlan): { mesher: Mesher; first: number[];
         const h = LIFT.half + 0.18;
         for (const [a, b] of [[-1, -1], [1, -1], [-1, 1]] as const) {
           m.box(x + a * h - 0.13, x + a * h + 0.13, FLOOR, ROOF + 3.2, z + b * h - 0.13, z + b * h + 0.13, beam);
-          m.lathe(x + a * h, z + b * h, [[0.2, ROOF + 3.2], [0.22, ROOF + 3.4], [0, ROOF + 3.8]], GOLD, 6);
+          m.lathe(x + a * h, z + b * h, [[0.2, ROOF + 3.2], [0.22, ROOF + 3.4], [0, ROOF + 3.8]], GOLD, 10);
         }
         lamp(x + h, FLOOR + 3, z + h);
         m.box(x + h - 0.13, x + h + 0.13, FLOOR, FLOOR + 2.7, z + h - 0.13, z + h + 0.13, beam);
@@ -211,6 +225,7 @@ export function trapShapes(plan: CastlePlan): { mesher: Mesher; first: number[];
     for (const part of TRAP_PARTS[t.kind]) {
       m.current = next++;
       draw[part]!();
+      yield;
     }
   }
   return { mesher: m, first, count: next };

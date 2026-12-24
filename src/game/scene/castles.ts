@@ -9,7 +9,7 @@ import { attribute, float, fract, renderGroup, step, uniform } from 'three/tsl';
 import type { CastleTraps } from '../effects/castle-traps';
 import { castleSteps, buildCastle } from '../world/castle/build';
 import { planCastle, type CastlePlan } from '../world/castle/plan';
-import { trapShapes } from '../world/castle/trap-shapes';
+import { trapShapes, trapSteps } from '../world/castle/trap-shapes';
 import { trapState } from '../world/castle/traps';
 import { STRUCTURE_CELL, type Sites, type Structure } from '../world/sites';
 import { isCastle } from '../world/structures';
@@ -206,7 +206,7 @@ export class Castles {
     yield;
     const still = step.value.geometry();
     yield;
-    const { mesher, first } = trapShapes(s.plan);
+    const { mesher, first } = yield* trapSteps(s.plan);
     yield;
     const moving = mesher.geometry();
     this.first = first;

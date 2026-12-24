@@ -167,9 +167,11 @@ export function castleMaterial(o: CastleLook, parts: PartUniforms | null): MeshL
     const speck = fract(sin(floor(screenUV.mul(screenSize).div(2)).dot(vec2(12.9898, 78.233))).mul(43758.5453));
     const before = step(cameraPosition.distance(positionWorld), o.jeep.z.sub(2.1));
     const hole = smoothstep(0.2, 0.13, away).mul(before).mul(o.jeep.w);
+    // Leaves are round with a point.
+    const cut = is('leaf').and(look.x.abs().greaterThan(look.y.oneMinus().mul(look.y.add(1)).mul(look.y.mul(-0.22).add(0.6))));
     // Ragged flames: their rim is eaten away.
     const burnt = select(is('fire'), step(core.add(lick.sub(0.5).mul(1.5)), 0.4), 0);
-    return select(hole.greaterThan(speck.mul(0.9).add(0.05)).or(burnt.greaterThan(0.5)), 0, 1);
+    return select(hole.greaterThan(speck.mul(0.9).add(0.05)).or(burnt.greaterThan(0.5)).or(cut), 0, 1);
   })() as unknown as F;
 
   const m = defaultMaterial(o.shading, { colorNode: colour as unknown as C3, glowNode: glow, glowGain: 1.35, lightBounce: false, alphaNode: alpha, side: DoubleSide });

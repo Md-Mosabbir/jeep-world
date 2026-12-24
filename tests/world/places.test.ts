@@ -5,9 +5,10 @@ import { roofShape } from '../../src/game/scene/site-field';
 import { World } from '../../src/game/scene/terrain';
 import { Vehicle } from '../../src/game/vehicle';
 import { BIOMES, type Biome } from '../../src/game/world/biomes';
-import { blueprintSolids } from '../../src/game/world/blueprint';
+import { castleSolids } from '../../src/game/world/castle/layout';
+import { planCastle } from '../../src/game/world/castle/plan';
 import { CAVE_CELL, STRUCTURE_CELL, caveCoords, cavePoint, type Cave, type Structure } from '../../src/game/world/sites';
-import { STRUCTURES, STRUCTURE_KINDS } from '../../src/game/world/structures';
+import { STRUCTURE_KINDS } from '../../src/game/world/structures';
 
 beforeAll(loadRapier);
 
@@ -54,10 +55,12 @@ describe('structures', () => {
     const flat: World = Object.assign(new World(1), { height: () => 0, roadX: () => 0, roadSlope: () => 0 });
     const v = new Vehicle(flat);
     v.placeOnRoad(0);
-    for (const s of blueprintSolids(STRUCTURES.castle.parts, [9, 0, 45], 0)) v.physics.addSolid(s);
+    // Its bank and moat lie 9 m before its wall, which stands at x = 12..20, z = 34..26 of its own ground.
+    const site = { x: -16, z: 66, level: 0, yaw: Math.PI };
+    for (const s of castleSolids(planCastle({ kind: 'castle', ...site }, 1), site)) v.physics.addSolid(s);
     for (let i = 0; i < 300; i++) v.update(1 / 60, { throttle: 1, steer: 0 });
-    expect(v.z).toBeLessThan(32);
-    expect(v.z).toBeGreaterThan(20);
+    expect(v.z).toBeLessThan(40);
+    expect(v.z).toBeGreaterThan(28);
   });
 });
 

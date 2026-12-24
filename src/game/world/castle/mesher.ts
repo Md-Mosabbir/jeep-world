@@ -28,6 +28,8 @@ export interface Finish {
   /** Turned about the upright through its middle, and tilted (radians). */
   yaw?: number;
   tilt?: number;
+  /** Bends the block: where each of its points really goes. */
+  warp?: (p: V3) => V3;
 }
 
 export type Ring = readonly [radius: number, y: number, finish?: Finish];
@@ -133,7 +135,7 @@ export class Mesher {
   box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, f: Finish): void {
     const half: V3 = [(x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2];
     const mid: V3 = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
-    const bevel = this.fine ? Math.min(f.bevel ?? 0.12, half[0] * 0.6, half[1] * 0.6, half[2] * 0.6) : 0;
+    const bevel = this.fine ? Math.min(f.bevel ?? 0.12, half[0] * 0.7, half[1] * 0.7, half[2] * 0.7) : 0;
     const foot = f.foot ?? y0;
     const [cy, sy, ct, st] = [Math.cos(f.yaw ?? 0), Math.sin(f.yaw ?? 0), Math.cos(f.tilt ?? 0), Math.sin(f.tilt ?? 0)];
     // Tilted about its own x, then turned.
@@ -141,22 +143,29 @@ export class Mesher {
       const [ty, tz] = [y * ct - z * st, y * st + z * ct];
       return [x * cy + tz * sy, ty, tz * cy - x * sy];
     };
+    // A side that is left out keeps its full size, so nothing gapes there.
+    const cut = [0, 1, 2].map(i => [f.skip?.includes(SIDES[i * 2]!) ? 0 : bevel, f.skip?.includes(SIDES[i * 2 + 1]!) ? 0 : bevel] as const);
     // Three points at each corner, one for each face that meets there.
     const at: number[][] = [];
+    // Where the top is made of something else, its slanted edges stay what the sides are.
+    const lip: number[] = [];
     for (let k = 0; k < 8; k++) {
       const sign = [k & 1 ? 1 : -1, k & 2 ? 1 : -1, k & 4 ? 1 : -1] as const;
       at.push(
         [0, 1, 2].map(axis => {
-          const q = [0, 1, 2].map(i => sign[i]! * (half[i]! - (i === axis ? 0 : bevel))) as V3;
+          const q = [0, 1, 2].map(i => sign[i]! * (half[i]! - (i === axis ? 0 : cut[i]![sign[i]! > 0 ? 1 : 0]!))) as V3;
           const n: V3 = [0, 0, 0];
           n[axis] = sign[axis]!;
           const r = turn(q);
           const p: V3 = [mid[0] + r[0], mid[1] + r[1], mid[2] + r[2]];
-          const up = axis === 1 && sign[1] > 0 && f.top ? { ...f, ...f.top } : f;
           const u = axis === 0 ? p[2] : p[0];
           const v = axis === 1 ? p[2] : p[1];
           // What faces up lies in the open, unless it is the foot itself.
-          return this.point(p, turn(n), up, u, v, axis === 1 && sign[1] > 0 ? 9 : p[1] - foot);
+          const [to, way] = f.warp ? [f.warp(p), bent(f.warp, p, axis, sign[axis]!)] : [p, turn(n)];
+          if (axis !== 1 || sign[1] < 0) return this.point(to, way, f, u, v, p[1] - foot);
+          if (!f.top) return this.point(to, way, f, u, v, 9);
+          if (bevel > 0) lip[k] = this.point(to, way, f, u, p[1], 9);
+          return this.point(to, way, { ...f, ...f.top }, u, v, 9);
         }),
       );
     }
@@ -166,6 +175,7 @@ export class Mesher {
         if (!f.skip?.includes(SIDES[axis * 2 + (s ? 1 : 0)]!)) this.quad(at[s]![axis]!, at[s | b]![axis]!, at[s | b | c]![axis]!, at[s | c]![axis]!);
     }
     if (bevel === 0) return;
+    lip.forEach((p, k) => (at[k]![1] = p));
     for (let axis = 0; axis < 3; axis++) {
       const [i, j] = [(axis + 1) % 3, (axis + 2) % 3];
       const long = 1 << axis;
@@ -179,20 +189,23 @@ export class Mesher {
     });
   }
 
-  /** Flat faces between any four corners, given in order round the face, with the way it faces. */
-  face(p: readonly [V3, V3, V3, V3], n: V3, f: Finish, uv?: (p: V3) => [number, number], height?: (p: V3) => number): void {
+  /** A face between any four corners, given in order round it, with the way it faces: one for all, or one for each corner to look round. */
+  face(p: readonly [V3, V3, V3, V3], ways: V3 | readonly [V3, V3, V3, V3], f: Finish, uv?: (p: V3) => [number, number], height?: (p: V3) => number): void {
+    const each = (Array.isArray(ways[0]) ? ways : [ways, ways, ways, ways]) as readonly [V3, V3, V3, V3];
+    const n = each[0];
     const side = Math.abs(n[0]) > Math.abs(n[2]);
     const flat = (q: V3): [number, number] => (n[1] > 0.6 ? [q[0], q[2]] : [side ? q[2] : q[0], q[1]]);
-    const [a, b, c, d] = p.map(q => this.point(q, n, f, ...(uv ?? flat)(q), height ? height(q) : n[1] > 0.6 ? 9 : q[1] - (f.foot ?? 0))) as [number, number, number, number];
+    const [a, b, c, d] = p.map((q, i) => this.point(q, each[i]!, f, ...(uv ?? flat)(q), height ? height(q) : n[1] > 0.6 ? 9 : q[1] - (f.foot ?? 0))) as [number, number, number, number];
     this.quad(a, b, c, d);
   }
 
   /**
-   * A round (or, with `sides` 4 to 8 and `flat`, many-sided) tower, roof or
-   * bowl: rings from the bottom up. Gentle bends are smooth, sharp ones stay sharp.
+   * A round tower, roof or bowl: rings from the bottom up. Gentle bends are
+   * smooth, sharp ones get a slanted edge like the blocks have.
    */
-  lathe(x: number, z: number, rings: readonly Ring[], finish: Finish, sides = 20, flat = false, wobble?: (i: number, y: number) => number): void {
-    const n = this.fine || flat ? sides : Math.max(8, Math.round(sides / 2));
+  lathe(x: number, z: number, outline: readonly Ring[], finish: Finish, sides = 20, wobble?: (i: number, y: number) => number): void {
+    const n = this.fine ? sides : Math.max(8, Math.round(sides / 2));
+    const { rings, slants } = this.fine && finish.stuff !== 'tiles' ? eased(outline, finish.bevel ?? 0.12) : { rings: outline, slants: new Set<number>() };
     const foot = finish.foot ?? rings[0]![1];
     const widest = Math.max(...rings.map(r => r[0]));
     const slope = (k: number): [number, number] => {
@@ -209,6 +222,9 @@ export class Mesher {
       const own = slope(k);
       const meet = (o: number): [number, number] => {
         if (o < 0 || o + 1 >= rings.length) return own;
+        // Beside a slanted edge a side keeps its own way; the edge goes from one to the other.
+        if (slants.has(k)) return slope(o);
+        if (slants.has(o)) return own;
         const next = slope(o);
         return own[0] * next[0] + own[1] * next[1] > 0.55 ? [own[0] + next[0], own[1] + next[1]] : own;
       };
@@ -216,18 +232,16 @@ export class Mesher {
       const rows = [0, 1].map(e => {
         const [r, y] = rings[k + e]!;
         const [out, up] = ends[e]!;
-        return Array.from({ length: flat ? n * 2 : n + 1 }, (_, i) => {
-          const step = flat ? Math.ceil(i / 2) : i;
-          const a = (step / n) * Math.PI * 2;
-          const na = flat ? ((Math.floor(i / 2) + 0.5) / n) * Math.PI * 2 : a;
-          const w = r + (wobble ? wobble(step % n, y) : 0);
+        return Array.from({ length: n + 1 }, (_, i) => {
+          const a = (i / n) * Math.PI * 2;
+          const w = r + (wobble ? wobble(i % n, y) : 0);
           const v = f.stuff === 'tiles' ? along[k + e]! : y;
           const level = Math.abs(own[1]) > 0.9 && f.stuff !== 'tiles';
           const p: V3 = [x + Math.sin(a) * w, y, z + Math.cos(a) * w];
-          return this.point(p, [Math.sin(na) * out, up, Math.cos(na) * out], f, level ? p[0] : (step / n) * Math.PI * 2 * widest, level ? p[2] : v, up > 0.7 && f.stuff !== 'tiles' ? 9 : y - foot);
+          return this.point(p, [Math.sin(a) * out, up, Math.cos(a) * out], f, level ? p[0] : (i / n) * Math.PI * 2 * widest, level ? p[2] : v, up > 0.7 && f.stuff !== 'tiles' ? 9 : y - foot);
         });
       });
-      for (let i = 0; i + 1 < rows[0]!.length; i += flat ? 2 : 1) {
+      for (let i = 0; i < n; i++) {
         if (rings[k]![0] > 0) this.tri(rows[0]![i]!, rows[0]![i + 1]!, rows[1]![i + 1]!);
         if (rings[k + 1]![0] > 0) this.tri(rows[0]![i]!, rows[1]![i + 1]!, rows[1]![i]!);
       }
@@ -256,7 +270,7 @@ export class Mesher {
       }
   }
 
-  /** One leaf of ivy. Its normal leans out from the wall and up, so a patch shades as one soft lump. */
+  /** One leaf of ivy; the material cuts it round. Its normal leans out from the wall and up, so a patch shades as one soft lump. */
   leaf(p: V3, n: V3, size: number, turn: number, f: Finish): void {
     const side: V3 = Math.abs(n[1]) > 0.9 ? [1, 0, 0] : [n[2], 0, -n[0]];
     const up: V3 = [0, 1, 0];
@@ -266,7 +280,7 @@ export class Mesher {
       return [p[0] + side[0] * h + up[0] * v + n[0] * b * size * 0.5, p[1] + v + n[1] * b * size * 0.5, p[2] + side[2] * h + n[2] * b * size * 0.5];
     };
     const shade: V3 = [n[0] + side[0] * c * 0.5, n[1] + 0.45 + s * 0.4, n[2] + side[2] * c * 0.5];
-    const ids = ([[0, -1], [0.62, 0], [0, 1], [-0.62, 0]] as const).map(([a, b]) => this.point(corner(a, b), shade, f, a, b, 9));
+    const ids = ([[-0.62, -1], [0.62, -1], [0.62, 1], [-0.62, 1]] as const).map(([a, b]) => this.point(corner(a, b), shade, f, a, b, 9));
     // Seen from outside whichever way it was turned.
     this.quad(ids[0]!, ids[1]!, ids[2]!, ids[3]!);
   }
@@ -278,7 +292,40 @@ export class Mesher {
       g.setAttribute(name, new InterleavedBufferAttribute(all, size, at) as unknown as BufferAttribute);
     g.setIndex(new BufferAttribute(this.idx.slice(0, this.count), 1));
     // Near enough, and quicker than looking at every point.
-    g.boundingSphere = new Sphere(new Vector3(0, 14, 2), 66);
+    g.boundingSphere = new Sphere(new Vector3(0, 0, 2), 90);
     return g;
   }
+}
+
+/** Which way a side of a bent block faces: at right angles to how its two other directions run there. */
+function bent(warp: (p: V3) => V3, p: V3, axis: number, sign: number): V3 {
+  const along = (i: number): V3 => {
+    const e = 0.01;
+    const [a, b] = [[...p] as V3, [...p] as V3];
+    a[i]! -= e;
+    b[i]! += e;
+    const [wa, wb] = [warp(a), warp(b)];
+    return [wb[0] - wa[0], wb[1] - wa[1], wb[2] - wa[2]];
+  };
+  const [u, v] = [along((axis + 1) % 3), along((axis + 2) % 3)];
+  return [(u[1] * v[2] - u[2] * v[1]) * sign, (u[2] * v[0] - u[0] * v[2]) * sign, (u[0] * v[1] - u[1] * v[0]) * sign];
+}
+
+/** An outline with its sharp corners cut at a slant, and which of its pieces are those slants. */
+function eased(outline: readonly Ring[], bevel: number): { rings: readonly Ring[]; slants: Set<number> } {
+  const rings: Ring[] = [];
+  const slants = new Set<number>();
+  outline.forEach((b, k) => {
+    const [a, c] = [outline[k - 1], outline[k + 1]];
+    if (!a || !c || b[0] <= 0) return void rings.push(b);
+    const [la, lc] = [Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(c[0] - b[0], c[1] - b[1])];
+    const straight = ((b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1])) / (la * lc || 1);
+    const w = Math.min(bevel, la * 0.35, lc * 0.35);
+    if (straight > 0.55 || w < 0.01) return void rings.push(b);
+    const { 2: before } = a;
+    rings.push([b[0] + ((a[0] - b[0]) / la) * w, b[1] + ((a[1] - b[1]) / la) * w, b[2] ?? before]);
+    slants.add(rings.length - 1);
+    rings.push([b[0] + ((c[0] - b[0]) / lc) * w, b[1] + ((c[1] - b[1]) / lc) * w, b[2]]);
+  });
+  return { rings, slants };
 }
