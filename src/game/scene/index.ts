@@ -73,6 +73,7 @@ import { Landmarks } from "./landmarks";
 import { FarLand } from "./farland";
 import { PoolView } from "./instance-pool";
 import { SiteField } from "./site-field";
+import { Castles } from "./castles";
 import { Decals, markKind } from "./decals";
 import { SnowCover } from "./snow";
 import { SeasonClock, SEASON_LENGTH, type SeasonName } from "./seasons";
@@ -129,6 +130,8 @@ import { type HeavyJob } from "./plan";
 import { SlowMotion } from "../effects/slow-motion";
 import { Explosions } from "../effects/explosions";
 import { Bombs } from "../effects/bombs";
+import { CastleTraps } from "../effects/castle-traps";
+import { trapSparks } from "../effects/trap-sparks";
 import { bombGeometry } from "../effects/bomb-shapes";
 import { Leaves } from "../effects/leaves";
 import { WindLines } from "../effects/wind-lines";
@@ -681,6 +684,11 @@ export async function createDemo(
     blastLevel = 1 / (1 + (far / 22) ** 2);
     camRollSpeed += remapClamp(far, 2, 15, 1, 0) * 1.4 * (Math.random() < 0.5 ? -1 : 1);
   });
+  const castles = new Castles({
+    sites: world.sites, seed: world.seed, group: propsGroup, shading, night: cycle.night, perlin: props.foliage.perlin, time: props.foliage.wind.localTime,
+    shadows: quality.shadowMap > 0,
+    traps: new CastleTraps(vehicle, (hit) => trapSparks(explosions, hit)),
+  });
 
   let knocks = 0;
   let knockLevel = 0;
@@ -806,6 +814,7 @@ export async function createDemo(
     const dt = slowMotion.step(real);
     friendBodies.follow(others.followed, dt);
     vehicle.airControl = !autopilot;
+    castles.step(Date.now() / 1000, dt, vehicle.x, vehicle.z);
     vehicle.update(
       dt,
       autopilot
@@ -938,6 +947,7 @@ export async function createDemo(
     grass.view(camera);
     poolView.update(camera, vehicle, cycle.lightDir.value);
     props.look(poolView);
+    castles.see(camera, vehicle.x, vehicle.y, vehicle.z);
     sun.target.position.set(vehicle.x, vehicle.y, vehicle.z);
     const ld = cycle.lightDir.value;
     sun.position.set(
@@ -1492,6 +1502,7 @@ export async function createDemo(
         plantNearest(Infinity, 110);
         grass.follow(x, z);
         grass.layout(160);
+        castles.finish(x, z);
       }
       placeCamera(0);
     },
@@ -1604,6 +1615,7 @@ export async function createDemo(
       boards.dispose();
       landmarks.dispose();
       sites.dispose();
+      castles.dispose();
       decals.dispose();
       grass.dispose();
       tracks.dispose();

@@ -10,6 +10,8 @@
 import { STRUCTURES, type StructureSpec } from '../world/structures';
 import { SPECS, strongest, weigh, type Biome, type Weights, mixGrass } from '../world/biomes';
 import { CAVE, PAD_REACH, ROOF, Sites, caveCoords, caveCut, caveFloor, type Cave } from '../world/sites';
+import { underCastle } from '../world/castle/layout';
+import { isCastle } from '../world/structures';
 import { hash2 } from './hash';
 
 export { hash2 };
@@ -433,6 +435,7 @@ export class World {
     if (normalY < 0.7 + this.n3.noise(x / 9, z / 9) * 0.04) return 'rock';
     const land = SPECS[this.biome(x, z)].ground;
     if (land !== 'grass') return land;
+    if (this.sites.structuresNear(x, z, 45).some(s => isCastle(s.kind) && underCastle(s, x, z))) return 'dirt';
     if (this.n2.noise(x / 150, z / 150) + this.n3.noise(x / 31, z / 31) * 0.25 > 0.35) return 'dry';
     return 'grass';
   }

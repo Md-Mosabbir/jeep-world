@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { TOWN_PIECES, painted, readTown } from '../../src/game/scene/town';
 import { blueprintGeometry, blueprintSolids } from '../../src/game/world/blueprint';
 import { PIECES, PIECE_KINDS } from '../../src/game/world/pieces';
-import { MARKET, STRUCTURES, STRUCTURE_KINDS, WINDMILL, type StructureSpec } from '../../src/game/world/structures';
+import { MARKET, STRUCTURES, isCastle, STRUCTURE_KINDS, WINDMILL, type StructureSpec } from '../../src/game/world/structures';
+import { buildCastle } from '../../src/game/world/castle/build';
+import { castleSolids } from '../../src/game/world/castle/layout';
+import { planCastle } from '../../src/game/world/castle/plan';
 
 const b = readFileSync(new URL('../../src/game/scene/assets/town.bin', import.meta.url));
 const town = readTown(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer);
@@ -29,6 +32,13 @@ describe('the town kit', () => {
     for (const kind of STRUCTURE_KINDS) {
       const { parts, radius, plants, layout }: StructureSpec = STRUCTURES[kind];
       if (layout) continue;
+      if (isCastle(kind)) {
+        const plan = planCastle({ kind, x: 0, z: 0 }, 1);
+        expect(castleSolids(plan, { x: 0, z: 0, level: 0, yaw: 0 }).length, kind).toBeGreaterThan(3);
+        const p = buildCastle(plan, false).geometry().getAttribute('position');
+        for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) expect(Math.max(Math.abs(p.getX(i)), Math.abs(p.getZ(i))), kind).toBeLessThan(radius + 3);
+        continue;
+      }
       expect(blueprintSolids(parts, [0, 0, 0], 0).length + (plants?.length ?? 0), kind).toBeGreaterThan(3);
       const p = blueprintGeometry(parts, town).getAttribute('position');
       for (let i = 0; i < p.count; i++) expect(Math.max(Math.abs(p.getX(i)), Math.abs(p.getZ(i))), kind).toBeLessThan(radius + 3);

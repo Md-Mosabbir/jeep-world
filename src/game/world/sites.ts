@@ -6,7 +6,7 @@
 import { hash2 } from '../scene/hash';
 import type { Biome } from './biomes';
 import type { Placed } from './layouts';
-import { STRUCTURES, structuresOf, type StructureKind, type StructureSpec } from './structures';
+import { STRUCTURES, isCastle, structuresOf, type StructureKind, type StructureSpec } from './structures';
 
 export const STRUCTURE_CELL = 210;
 export const CAVE_CELL = 330;
@@ -24,6 +24,10 @@ export const CAVE = {
 };
 /** Spots tried in each square before leaving it empty. */
 const TRIES = 8;
+/** A castle is tried for this often. */
+const CASTLE_TRIES = 6;
+/** Castles keep this far from the edge of their square (m). */
+const CASTLE_ROOM = 48;
 const CAVE_BOUND = CAVE.length / 2 + CAVE.reach + 14;
 
 export interface Structure {
@@ -63,6 +67,8 @@ export interface Land {
 
 export class Sites {
   private readonly structures = new Map<string, Structure | null>();
+  private readonly wanted = new Map<string, Structure | null>();
+  private readonly castles = new Map<string, Structure | null>();
   private readonly caves = new Map<string, Cave | null>();
 
   constructor(private readonly land: Land) {}
@@ -108,8 +114,36 @@ export class Sites {
   }
 
   private planStructure(i: number, j: number): Structure | null {
+    const castle = this.castleIn(i, j);
+    if (castle) return castle;
     if (hash2(i, j, this.land.seed + 9500) > 0.85) return null;
-    return firstOf(TRIES, n => this.tryStructure(i, j, k => hash2(i, j, this.land.seed + 9500 + n * 40 + k)));
+    // Castles come first; the others keep off their ground.
+    const castles = [-1, 0, 1].flatMap(a => [-1, 0, 1].flatMap(b => this.castleIn(i + a, j + b) ?? []));
+    return firstOf(TRIES, n => {
+      const s = this.tryStructure(i, j, k => hash2(i, j, this.land.seed + 9500 + n * 40 + k));
+      if (!s || isCastle(s.kind)) return null;
+      return castles.some(c => Math.hypot(c.x - s.x, c.z - s.z) < Math.max(c.radius * PAD_REACH + s.radius, c.radius + s.radius * PAD_REACH)) ? null : s;
+    });
+  }
+
+  /** The castle of a square, if one fits there. Of two that would share ground, the one further along gives way. */
+  private castleIn(i: number, j: number): Structure | null {
+    return cached(this.castles, i, j, () => {
+      const c = this.wouldBeCastle(i, j);
+      if (!c) return null;
+      const before = [[-1, -1], [0, -1], [1, -1], [-1, 0]].flatMap(([a, b]) => this.wouldBeCastle(i + a!, j + b!) ?? []);
+      return before.some(o => Math.hypot(o.x - c.x, o.z - c.z) < c.radius * (1 + PAD_REACH)) ? null : c;
+    });
+  }
+
+  private wouldBeCastle(i: number, j: number): Structure | null {
+    return cached(this.wanted, i, j, () => {
+      if (hash2(i, j, this.land.seed + 9500) > 0.85) return null;
+      return firstOf(CASTLE_TRIES, n => {
+        const s = this.tryStructure(i, j, k => hash2(i, j, this.land.seed + 9500 + n * 40 + k));
+        return s && isCastle(s.kind) ? s : null;
+      });
+    });
   }
 
   private tryStructure(i: number, j: number, h: (k: number) => number): Structure | null {
@@ -124,6 +158,7 @@ export class Sites {
     const scale = sizes[0] + (sizes[1] - sizes[0]) * h(9);
     const radius = drawn * scale;
     spot = this.spot(i, j, STRUCTURE_CELL, near + radius * PAD_REACH, h);
+    if (isCastle(kind)) spot = this.keepIn(spot, i, j);
     const { x, z } = spot;
     const room = radius * PAD_REACH;
     if (Math.abs(land.roadDistance(x, z)) < room + 13 || land.nearLake(x, z, room)) return null;
@@ -137,7 +172,19 @@ export class Sites {
     const hi = Math.max(...hs);
     if (hi - lo > radius * 0.75) return null;
     if (!structuresOf(land.biome(x, z)).includes(kind)) return null;
-    return { kind, x, z, yaw: spot.along + Math.floor(h(7) * 4) * (Math.PI / 2), level: (lo + hi) / 2, floor: floor * scale, radius, scale };
+    // A castle's gate faces the road.
+    const turn = isCastle(kind) ? (x > land.roadX(z) ? -1 : 1) : Math.floor(h(7) * 4);
+    return { kind, x, z, yaw: spot.along + turn * (Math.PI / 2), level: (lo + hi) / 2, floor: floor * scale, radius, scale };
+  }
+
+  /** Castles stay well inside their square: their ground is wider than anyone looks for in the next one. */
+  private keepIn<T extends { x: number; z: number; along: number }>(spot: T, i: number, j: number): T {
+    const inside = (v: number, k: number) => Math.min((k + 1) * STRUCTURE_CELL - CASTLE_ROOM, Math.max(k * STRUCTURE_CELL + CASTLE_ROOM, v));
+    const z = inside(spot.z, j);
+    const road = this.land.roadX(z);
+    // On the side of the road with more room.
+    const x = road >= i * STRUCTURE_CELL && road < (i + 1) * STRUCTURE_CELL ? 2 * (i + 0.5) * STRUCTURE_CELL - road : spot.x;
+    return { ...spot, x: inside(x, i), z, along: Math.atan((this.land.roadX(z + 1) - this.land.roadX(z - 1)) / 2) };
   }
 
   /** Beside the road in squares the road crosses, so a drive passes plenty; anywhere in the others. */

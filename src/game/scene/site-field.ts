@@ -11,7 +11,9 @@ import { blueprintSolids } from '../world/blueprint';
 import { CAVE, CAVE_CELL, ROOF, STRUCTURE_CELL, caveFloor, cavePoint, piecesOf, type Cave } from '../world/sites';
 import { PLANTS, type PlantKind, type PlantSpec } from '../world/plants';
 import { PIECES } from '../world/pieces';
-import { STRUCTURES, type StructureSpec } from '../world/structures';
+import { STRUCTURES, isCastle, type StructureSpec } from '../world/structures';
+import { castleSolids } from '../world/castle/layout';
+import { planCastle } from '../world/castle/plan';
 import { CHUNK_SIZE, type Chunk } from './chunks';
 import { defaultMaterial, type ShadingContext } from './foliage';
 import type { InstancePool } from './instance-pool';
@@ -105,6 +107,7 @@ export class SiteField {
       const { parts }: StructureSpec = STRUCTURES[s.kind];
       if (parts.length && !this.stand(own, s.kind, s.x, s.level, s.z, s.scale, s.yaw)) continue;
       for (const part of blueprintSolids(parts, [s.x, s.level, s.z], s.yaw, s.scale)) own.solids.push(this.addSolid(part));
+      if (isCastle(s.kind)) for (const part of castleSolids(planCastle(s, this.world.seed), s)) own.solids.push(this.addSolid(part));
       for (const p of piecesOf(s, this.world.seed)) {
         if (!this.stand(own, p.kind, p.x, s.level + s.floor, p.z, p.scale, p.yaw)) continue;
         for (const part of blueprintSolids(PIECES[p.kind], [p.x, s.level + s.floor, p.z], p.yaw, p.scale)) own.solids.push(this.addSolid(part));
