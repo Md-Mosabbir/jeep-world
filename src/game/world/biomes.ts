@@ -26,6 +26,8 @@ export interface BiomeSpec {
   road?: RGB;
   /** The bed of its lakes, where it is shallow and where it is deep. */
   water?: readonly [RGB, RGB];
+  /** Its water's own light (0..1), and whether it is lava (0 or 1). */
+  shine?: readonly [glow: number, lava: 0 | 1];
   /** Its own air, over the time of day's. */
   air?: Air;
   /** Its grass: two colours that grow in patches, and its height on short, medium and tall ground. 1 is Bruno's. */
@@ -93,6 +95,7 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     floor: hex(0xf2cf85),
     rock: hex(0xd9a35f),
     rockDark: hex(0xb97f48),
+    water: [hex(0x6ff0dc), hex(0x0f8fb0)],
     grass: { colour: hex(0xe3bf5a), patch: hex(0xa9ad4c), height: [0.7, 1.5, 3.2] },
     ground: 'sand',
     snow: 0,
@@ -109,6 +112,7 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     floor: hex(0xe9f0f7),
     rock: hex(0x8f9bb0),
     rockDark: hex(0x67738a),
+    water: [hex(0x63cdf5), hex(0x1c63c0)],
     grass: { colour: hex(0xdceaf0), patch: hex(0x9cc7bd), height: [0.65, 1.4, 2.9] },
     ground: 'snow',
     snow: 1,
@@ -125,6 +129,8 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     floor: hex(0xd97a45),
     rock: hex(0xc95f38),
     rockDark: hex(0x8e3b2c),
+    water: [hex(0xd8f06a), hex(0x2f9c6a)],
+    shine: [0.18, 0],
     grass: { colour: hex(0xe2963f), patch: hex(0xb8442c), height: [0.7, 1.5, 3.4] },
     ground: 'clay',
     snow: 0,
@@ -141,6 +147,8 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     floor: hex(0x3f7f72),
     rock: hex(0x6b5b8c),
     rockDark: hex(0x47386b),
+    water: [hex(0x3df5d0), hex(0x5a2bd6)],
+    shine: [0.55, 0],
     grass: { colour: hex(0x3fb08f), patch: hex(0x8f63d6), height: [0.95, 2, 4.2] },
     ground: 'moss',
     snow: 0,
@@ -159,8 +167,9 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     floor: hex(0xe7a9c6),
     rock: hex(0xa7a3ad),
     rockDark: hex(0x6b6472),
+    water: [hex(0xffb3dc), hex(0xb45ad0)],
+    shine: [0.12, 0],
     road: hex(0xf0cfa6),
-    water: [hex(0x8fd8e6), hex(0x3f7fc0)],
     air: air(0x7ba4ff, 0xffe3ee, 0xffc4e4, 0xa9b8ff, 0.7),
     grass: { colour: hex(0xf29aca), patch: hex(0xb6db61), height: [0.75, 1.6, 3.2] },
     ground: 'moss',
@@ -178,8 +187,9 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     floor: hex(0x3e8f9a),
     rock: hex(0xa8926f),
     rockDark: hex(0x6e6450),
+    water: [hex(0x8dffb0), hex(0x0f9d78)],
+    shine: [0.2, 0],
     road: hex(0xd8c08e),
-    water: [hex(0x7fe0a0), hex(0x2f9a72)],
     air: air(0x5fc46a, 0xe2f6b4, 0xa8e89a, 0x4fb58a, 0.92),
     grass: { colour: hex(0x2f86ad), patch: hex(0x4fb8b0), height: [0.8, 1.7, 3.4] },
     ground: 'moss',
@@ -197,8 +207,9 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     floor: hex(0xdcdf9e),
     rock: hex(0xcfc98f),
     rockDark: hex(0x7d7760),
+    water: [hex(0xd46bff), hex(0x3a0a78)],
+    shine: [0.6, 0],
     road: hex(0xf4f3c8),
-    water: [hex(0x6a4a86), hex(0x140c1c)],
     air: air(0x05030c, 0x4a2f63, 0x3a2a4c, 0x1a1030, 0.97, 0.85),
     grass: { colour: hex(0xa27aa4), patch: hex(0xd8d58c), height: [0.65, 1.4, 3] },
     ground: 'sand',
@@ -216,8 +227,9 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     floor: hex(0x7c2626),
     rock: hex(0x8a3434),
     rockDark: hex(0x3a2229),
+    water: [hex(0xffd24a), hex(0xf0481a)],
+    shine: [1, 1],
     road: hex(0xb8644a),
-    water: [hex(0xffc04a), hex(0xf0481a)],
     air: air(0x5a1420, 0xc2503a, 0x8a2020, 0x4a0c1c, 0.9, 0.35),
     grass: { colour: hex(0xb01238), patch: hex(0xe0522a), height: [0.8, 1.8, 3.8] },
     ground: 'clay',
@@ -235,8 +247,9 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     floor: hex(0x5a5860),
     rock: hex(0x6a6670),
     rockDark: hex(0x2f2c34),
-    road: hex(0xa8a0a0),
     water: [hex(0xff9a3c), hex(0xd8381a)],
+    shine: [1, 1],
+    road: hex(0xa8a0a0),
     air: air(0x6c6478, 0xd9a08a, 0x8a7f90, 0xb06a5a, 0.8),
     grass: { colour: hex(0x9a9490), patch: hex(0xc8703c), height: [0.65, 1.4, 2.9] },
     ground: 'clay',
@@ -254,8 +267,9 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     floor: hex(0xf6d873),
     rock: hex(0xfff0cc),
     rockDark: hex(0xe0ab62),
+    water: [hex(0xf3e4ff), hex(0x8f9dff)],
+    shine: [0.2, 0],
     road: hex(0xfff6de),
-    water: [hex(0xc9f0ff), hex(0x7fb8f0)],
     air: air(0xf2a9c4, 0xfff0c2, 0xffe2b0, 0xf6b6d0, 0.88),
     grass: { colour: hex(0xffdd7c), patch: hex(0xfff0c0), height: [0.75, 1.6, 3.2] },
     ground: 'sand',
@@ -273,8 +287,9 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     floor: hex(0x7c857c),
     rock: hex(0xa9a9a4),
     rockDark: hex(0x62645a),
+    water: [hex(0x7fd6c8), hex(0x2a4d6e)],
+    shine: [0.1, 0],
     road: hex(0xcfc7b6),
-    water: [hex(0xa8b8b4), hex(0x4a5a60)],
     air: air(0x9aa6b0, 0xdfe4de, 0xc4cec8, 0x9aa4b4, 0.85),
     grass: { colour: hex(0x8a9682), patch: hex(0xb8bca0), height: [0.95, 2, 4] },
     ground: 'moss',
@@ -340,6 +355,12 @@ function mix(w: Weights, of: (s: BiomeSpec) => RGB): RGB {
 export const mixColour = (w: Weights, key: 'floor' | 'rock' | 'rockDark' | 'road'): RGB => mix(w, s => s[key] ?? DIRT);
 /** The lake bed's colour: 0 shallow, 1 deep. */
 export const mixLake = (w: Weights, deep: 0 | 1): RGB => mix(w, s => (s.water ?? LAKE)[deep]);
+
+/** The colour, own light and heat of its water, mixed by weight. */
+export function mixWater(w: Weights): { tint: RGB; glow: number; lava: number } {
+  const [glow, lava] = mix(w, s => [...(s.shine ?? [0, 0]), 0] as RGB);
+  return { tint: mixLake(w, 0), glow, lava };
+}
 
 /** The air at a place: every colour already times its strength, so the caller only mixes once. */
 export function mixAir(w: Weights): Air {

@@ -98,14 +98,28 @@ export function waterMaterial(o: WaterOptions): MeshBasicNodeMaterial {
     const along = abs(seen.y).oneMinus().clamp(0, 1);
     const sky = mix(o.cycle.skyTop, o.cycle.horizon, along.pow(8).mul(0.55));
     const light = o.cycle.light.div(1.2).clamp(0, 1.4);
-    const col = mix(sky, vec3(1, 1, 1).mul(mix(vec3(1, 1, 1), light, 0.5)), foam).toVar();
-    const alpha = mix(along.pow(4).mul(0.42).add(b.mul(0.14)).add(0.06), float(0.92), foam).toVar();
+    // Each land's own water: some of it shines by itself, and some is lava.
+    const tint = attribute<'vec3'>('tint', 'vec3');
+    const shine = attribute<'vec2'>('shine', 'vec2');
+    const [glow, lava] = [shine.x, shine.y];
+    const white = vec3(1, 1, 1).mul(mix(vec3(1, 1, 1), light, 0.5));
+    const froth = mix(white, mix(tint.mul(1.35).add(0.12), vec3(1.5, 0.95, 0.3), lava), glow.mul(0.75));
+    const body = mix(sky, mix(tint.mul(1.05), sky, b.mul(0.25)), glow.mul(0.6).add(0.3));
+    const col = mix(body, froth, foam).toVar();
+    const alpha = mix(along.pow(4).mul(0.42).add(b.mul(0.14)).add(0.06).add(glow.mul(0.3)), float(0.92), foam).toVar();
+    // Lava carries plates of dark crust that drift, with fire in the cracks between.
+    const drift = texture(o.perlin, xz.mul(0.055).add(vec2(o.time.mul(0.012), o.time.mul(-0.009)))).r;
+    const crack = abs(drift.sub(n));
+    const crust = smoothstep(0.035, 0.075, crack).mul(smoothstep(0.04, 0.14, b)).mul(lava).mul(0.88).mul(foam.oneMinus());
+    col.assign(mix(col, mix(vec3(1.5, 0.42, 0.05), vec3(1.6, 0.95, 0.25), smoothstep(0.03, 0, crack)), lava.mul(foam.oneMinus())));
+    col.assign(mix(col, vec3(0.13, 0.035, 0.05), crust));
+    alpha.assign(alpha.max(lava.mul(0.93)));
 
     if (o.fine) {
       // Thin strokes where two drifting noises are equal: a loose net of light over the deep.
       const other = texture(o.perlin, xz.mul(0.13).add(vec2(o.time.mul(0.025), o.time.mul(-0.018))).add(0.37)).r;
-      const net = smoothstep(0.022, 0.012, abs(fineNoise.sub(other))).mul(smoothstep(0.18, 0.45, b)).mul(0.32);
-      col.assign(mix(col, vec3(1, 1, 1).mul(light), net));
+      const net = smoothstep(0.022, 0.012, abs(fineNoise.sub(other))).mul(smoothstep(0.18, 0.45, b)).mul(glow.mul(0.4).add(0.32)).mul(lava.oneMinus());
+      col.assign(mix(col, mix(vec3(1, 1, 1).mul(light), froth, glow), net));
       alpha.assign(alpha.max(net));
       // Glitter towards the sun.
       // Two layers turned against each other, so its even grid doesn't show.
@@ -114,7 +128,7 @@ export function waterMaterial(o: WaterOptions): MeshBasicNodeMaterial {
         .add(texture(o.perlin, turned.mul(0.71).add(o.time.mul(-0.06))).r)
         .mul(0.5);
       const sunward = reflect(seen, vec3(0, 1, 0)).dot(o.cycle.lightDir).max(0).pow(6);
-      const glint = step(mix(0.84, 0.66, sunward), spark).mul(o.cycle.sunDisc).mul(smoothstep(0.05, 0.15, b));
+      const glint = step(mix(0.84, 0.66, sunward), spark).mul(o.cycle.sunDisc).mul(smoothstep(0.05, 0.15, b)).mul(lava.oneMinus());
       col.assign(mix(col, o.cycle.light.mul(1.5), glint));
       alpha.assign(alpha.max(glint.mul(0.95)));
     }

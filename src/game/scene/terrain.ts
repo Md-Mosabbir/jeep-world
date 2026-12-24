@@ -9,7 +9,7 @@
 
 import { STRUCTURES, type StructureSpec } from '../world/structures';
 import { SPECS, strongest, weigh, type Biome, type Weights, mixGrass } from '../world/biomes';
-import { CAVE, PAD_REACH, ROOF, Sites, caveCoords, caveCut, caveFloor, type Cave } from '../world/sites';
+import { CAVE, PAD_REACH, ROOF, STRUCTURE_CELL, Sites, caveCoords, caveCut, caveFloor, type Cave } from '../world/sites';
 import { underCastle } from '../world/castle/layout';
 import { isCastle } from '../world/structures';
 import { hash2 } from './hash';
@@ -129,7 +129,11 @@ export interface Lake {
 }
 
 /** One lake may sit in each LAKE_CELL x LAKE_CELL square of the world. */
-export const LAKE_CELL = 240;
+export const LAKE_CELL = 170;
+/** The largest a lake gets (m), and the share of squares that have one. */
+const LAKE_MOST = 32;
+const LAKE_SHARE = 1;
+const DRY_SHARE = 0.09;
 /** The basin blends back into the hills by this many radii from the centre. */
 const LAKE_REACH = 1.8;
 
@@ -147,6 +151,7 @@ export class World {
   private readonly n3: Simplex2;
 
   private readonly lakes = new Map<number, Lake | null>();
+  private readonly wantedLakes = new Map<number, Lake | null>();
   /** Structures and caves. */
   readonly sites: Sites;
 
@@ -255,11 +260,22 @@ export class World {
 
   /** Whether a lake lies within `room` metres. */
   nearLake(x: number, z: number, room: number): boolean {
-    const r = 36 * LAKE_REACH + room;
+    const r = LAKE_MOST * LAKE_REACH + room;
     for (let j = Math.floor((z - r) / LAKE_CELL); j <= Math.floor((z + r) / LAKE_CELL); j++)
       for (let i = Math.floor((x - r) / LAKE_CELL); i <= Math.floor((x + r) / LAKE_CELL); i++) {
         const l = this.lakeIn(i, j);
         if (l && Math.hypot(l.x - x, l.z - z) < l.r * LAKE_REACH + room) return true;
+      }
+    return false;
+  }
+
+  /** Whether water stands here (or its wet shore). */
+  inLake(x: number, z: number): boolean {
+    const [ci, cj] = [Math.floor(x / LAKE_CELL), Math.floor(z / LAKE_CELL)];
+    for (let j = cj - 1; j <= cj + 1; j++)
+      for (let i = ci - 1; i <= ci + 1; i++) {
+        const l = this.lakeIn(i, j);
+        if (l && this.lakeDistance(l, x, z) < 1.15) return true;
       }
     return false;
   }
@@ -292,7 +308,7 @@ export class World {
       const [dx, dz] = [x - s.x, z - s.z];
       if (!lane) return s.floor > 0 && Math.hypot(dx, dz) < s.radius;
       const [c, n] = [Math.cos(s.yaw), Math.sin(s.yaw)];
-      return Math.abs(dx * c - dz * n) < lane[0] && Math.abs(dx * n + dz * c) < lane[1];
+      return Math.abs(dx * c - dz * n) < lane[0] * s.scale && Math.abs(dx * n + dz * c) < lane[1] * s.scale;
     });
   }
 
@@ -345,9 +361,34 @@ export class World {
     const key = i * 100003 + j;
     const hit = this.lakes.get(key);
     if (hit !== undefined) return hit;
+    let lake = this.wouldBeLake(i, j);
+    // Of two whose shores would meet, the one further along gives way.
+    for (let b = j - 2; lake && b <= j; b++)
+      for (let a = i - 2; a <= i + 2 && (b < j || a < i); a++) {
+        const o = this.wouldBeLake(a, b);
+        if (lake && o && Math.hypot(o.x - lake.x, o.z - lake.z) < (o.r + lake.r) * 1.5 + 6) lake = null;
+      }
+    if (this.lakes.size > 4096) this.lakes.clear();
+    this.lakes.set(key, lake);
+    return lake;
+  }
+
+  /** Some squares of the world stay without lakes, so that castles find the room they need. */
+  private leftDry(x: number, z: number, r: number): boolean {
+    const room = r * LAKE_REACH + 40;
+    for (let j = Math.floor((z - room) / STRUCTURE_CELL); j <= Math.floor((z + room) / STRUCTURE_CELL); j++)
+      for (let i = Math.floor((x - room) / STRUCTURE_CELL); i <= Math.floor((x + room) / STRUCTURE_CELL); i++) if (hash2(i, j, this.seed + 9499) < DRY_SHARE) return true;
+    return false;
+  }
+
+  private wouldBeLake(i: number, j: number): Lake | null {
+    const key = i * 100003 + j;
+    const hit = this.wantedLakes.get(key);
+    if (hit !== undefined) return hit;
     let lake: Lake | null = null;
-    if (hash2(i, j, this.seed + 71) < 0.55) {
-      const r = 16 + 20 * hash2(i, j, this.seed + 72);
+    if (hash2(i, j, this.seed + 71) < LAKE_SHARE) {
+      // Many ponds, a few broad lakes.
+      let r = 10 + (LAKE_MOST - 10) * hash2(i, j, this.seed + 72) ** 1.3;
       let x = (i + 0.2 + 0.6 * hash2(i, j, this.seed + 73)) * LAKE_CELL;
       const z = (j + 0.2 + 0.6 * hash2(i, j, this.seed + 74)) * LAKE_CELL;
       // In the cells the road runs through, the lake moves next to the road,
@@ -356,21 +397,25 @@ export class World {
       let beside = false;
       if (road >= i * LAKE_CELL && road < (i + 1) * LAKE_CELL) {
         // On the lower side, so it can be seen from the road and not hidden behind a rise.
-        // Where the road bends, that side may be too close: then the other side, then further out.
-        const reach = r * 1.14 + ROAD_BLEND + 6;
-        const clear = (cx: number) => {
-          for (let k = -4; k <= 4; k++) {
-            const zz = z + (k / 4) * reach;
-            if (Math.hypot(cx - this.roadX(zz), zz - z) < reach + ROAD_HALF_WIDTH) return false;
-          }
-          return true;
-        };
-        const off = reach + 2 + 10 * hash2(i, j, this.seed + 77);
-        const low = this.hills(road - off, z) < this.hills(road + off, z) ? -1 : 1;
-        const spot = [road + low * off, road - low * off, road + low * off * 1.6, road - low * off * 1.6].find(clear);
-        if (spot !== undefined) (x = spot), (beside = true);
+        // Where the road bends, that side may be too close: then the other side, then further out, then as a smaller pond.
+        for (const size of [r, r * 0.65, 8]) {
+          const reach = size * 1.14 + ROAD_BLEND + 6;
+          const clear = (cx: number) => {
+            for (let k = -4; k <= 4; k++) {
+              const zz = z + (k / 4) * reach;
+              if (Math.hypot(cx - this.roadX(zz), zz - z) < reach + ROAD_HALF_WIDTH) return false;
+            }
+            return true;
+          };
+          const off = reach + 2 + 10 * hash2(i, j, this.seed + 77);
+          const low = this.hills(road - off, z) < this.hills(road + off, z) ? -1 : 1;
+          const spot = [road + low * off, road - low * off, road + low * off * 1.6, road - low * off * 1.6].find(clear);
+          if (spot === undefined) continue;
+          [x, r, beside] = [spot, size, true];
+          break;
+        }
       }
-      if (beside || Math.abs(this.roadDistance(x, z)) > r * LAKE_REACH + 10) {
+      if (!this.leftDry(x, z, r) && (beside || Math.abs(this.roadDistance(x, z)) > r * LAKE_REACH + 10)) {
         // The surface sits just under the lowest point of the rim, so the water never spills over it.
         let rim = Infinity;
         for (let k = 0; k < 16; k++) {
@@ -380,11 +425,11 @@ export class World {
           const b = this.roadBlend(rx, rz);
           rim = Math.min(rim, this.roadHeight(rz) * (1 - b) + this.hills(rx, rz) * b);
         }
-        lake = { x, z, r, level: rim - 0.4, depth: 1.8 + 1.6 * hash2(i, j, this.seed + 75) };
+        lake = { x, z, r, level: rim - 0.4, depth: (1.4 + 2 * hash2(i, j, this.seed + 75)) * (0.55 + (0.45 * r) / LAKE_MOST) };
       }
     }
-    if (this.lakes.size > 4096) this.lakes.clear();
-    this.lakes.set(key, lake);
+    if (this.wantedLakes.size > 4096) this.wantedLakes.clear();
+    this.wantedLakes.set(key, lake);
     return lake;
   }
 
@@ -404,8 +449,14 @@ export class World {
 
   /** The level of the lake over (x, z), or null; cheaper than water(), for land seen from afar. */
   lakeLevel(x: number, z: number): number | null {
-    const l = this.lakeIn(Math.floor(x / LAKE_CELL), Math.floor(z / LAKE_CELL));
-    return l && this.lakeDistance(l, x, z) < 1 ? l.level : null;
+    const [ci, cj] = [Math.floor(x / LAKE_CELL), Math.floor(z / LAKE_CELL)];
+    for (let j = cj - 1; j <= cj + 1; j++)
+      for (let i = ci - 1; i <= ci + 1; i++) {
+        const l = this.lakeIn(i, j);
+        // Its wobbly shore never reaches past 1.14 radii.
+        if (l && Math.hypot(l.x - x, l.z - z) < l.r * 1.14 && this.lakeDistance(l, x, z) < 1) return l.level;
+      }
+    return null;
   }
 
   water(x: number, z: number): { lake: Lake; depth: number; d: number } | null {
@@ -436,7 +487,7 @@ export class World {
     const d = Math.abs(this.roadDistance(x, z));
     if (d < ROAD_HALF_WIDTH + 0.6 + this.n3.noise(x / 3, z / 3) * 0.5) return 'dirt';
     if (normalY < 0.7 + this.n3.noise(x / 9, z / 9) * 0.04) return 'rock';
-    if (this.inCastle(x, z)) return 'dirt';
+    if (this.inCastle(x, z) || this.sites.onWay(x, z, this.n3.noise(x / 3, z / 3) * 0.4)) return 'dirt';
     const land = SPECS[this.biome(x, z)].ground;
     if (land !== 'grass') return land;
     if (this.n2.noise(x / 150, z / 150) + this.n3.noise(x / 31, z / 31) * 0.25 > 0.35) return 'dry';
@@ -480,7 +531,7 @@ export class World {
     const w = this.water(x, z);
     if (w && w.d <= 1.2) return false;
     if (this.sites.structuresNear(x, z, 45).some(s => Math.hypot(x - s.x, z - s.z) < s.radius + 3)) return false;
-    if (this.inCastle(x, z, 78)) return false;
+    if (this.inCastle(x, z, 78) || this.sites.onWay(x, z, 1.5)) return false;
     return !this.caveAt(x, z);
   }
 

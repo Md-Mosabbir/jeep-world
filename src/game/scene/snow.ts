@@ -56,7 +56,8 @@ export function snowAt(
   level: number,
 ): number {
   level = Math.max(level, world.biomes(x, z).snow);
-  if (level <= 0.001) return 0;
+  // None settles under water.
+  if (level <= 0.001 || world.lakeLevel(x, z) !== null) return 0;
   const n =
     noise(x, z, 7, world.seed + 991) * 0.7 +
     noise(x, z, 2.3, world.seed + 992) * 0.3;

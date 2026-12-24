@@ -6,9 +6,10 @@
 import type { Paint } from '../scene/town';
 import type { Biome } from './biomes';
 import type { Blueprint, KitPart, Part } from './blueprint';
+import { boardwalk, churchyard, cloudCourt, columns, crackedBed, crossing, farmyard, frozenPond, lilyPads, litCourt, mosaic, mossMound, rakedGarden, shelves, splinters, stuntPad, sweptYard, templeCourt, terrace } from './grounds';
 import type { BombKind } from './bombs';
 import { farmLayout, stuntLayout, villageLayout, type Layout } from './layouts';
-import { CELL, DEEP, EAST, NORTH, SAND, SAND_DARK, SOUTH, STONE, STONE_DARK, WEST, WOOD, YELLOW, block, hide, plaza, post, ramp } from './masonry';
+import { clad, lifted, CELL, DEEP, EAST, NORTH, SAND, SAND_DARK, SOUTH, STONE, STONE_DARK, WEST, WOOD, YELLOW, block, hide, plaza, post, ramp } from './masonry';
 import { DESERT_HOUSES, MEADOW_HOUSES, SNOW_HOUSES } from './pieces';
 import type { PlantKind } from './plants';
 import { bowlingAlley } from './alley';
@@ -129,31 +130,32 @@ const FURNITURE = {
 
 /** How high the villages' squares are over the land. */
 const RAISED = 0.55;
-const paved = (stones: readonly number[], joint: number) => ({ parts: [plaza(20.5, RAISED, stones, joint)], floor: RAISED });
+/** A structure on ground of its own (grounds.ts), `h` over the land. */
+const on = (h: number, ground: (h: number) => Blueprint, parts: Blueprint = []) => ({ parts: [...ground(h), ...lifted(h, parts)], floor: h });
 
 export const STRUCTURES = {
   // Too big and too varied for a list of parts: drawn and made solid by world/castle.
   castle: { parts: [], bombs: [['tnt', 15, 47], ['barrel', -14, 48]], radius: 50, biomes: ['meadow', 'badlands'] },
   snowCastle: { parts: [], bombs: [['tnt', 15, 47], ['barrel', -14, 48]], radius: 50, biomes: ['snow'] },
-  village: { ...paved([0xb9ae9f, 0xa89d90, 0xc7bba8, 0x9a8f86], 0x7a6f68), layout: villageLayout(MEADOW_HOUSES, { ...FURNITURE, middles: ['fountain', 'fountain', 'well', 'bigStall'] }), bombs: [['tnt', 5.5, 3], ['fireworks', -5, -4]], radius: 21, biomes: ['meadow', 'blossom', 'hushwood', 'cloudsea'] },
-  desertVillage: { ...paved([0xe8c48e, 0xdcb478, 0xf0d3a2, 0xcfa46a], 0xb0824e), layout: villageLayout(DESERT_HOUSES, { ...FURNITURE, middles: ['well', 'fountain', 'bigStall'] }), bombs: [['barrel', 5.5, 3], ['tnt', -5, -4]], radius: 21, biomes: ['desert', 'badlands', 'cinder'] },
-  snowVillage: { ...paved([0xa9b6cc, 0x98a6be, 0xbcc8da, 0x8b98b2], 0x66738e), layout: villageLayout(SNOW_HOUSES, { ...FURNITURE, middles: ['campfire', 'campfire', 'well', 'fountain'] }), bombs: [['fireworks', 5.5, 3], ['barrel', -5, -4]], radius: 21, biomes: ['snow'] },
-  pyramid: { parts: pyramid, sizes: [0.6, 1], radius: 26, biomes: ['desert'] },
-  arch: { parts: arch(0xd9774a, 0xa8452f), sizes: [0.7, 1.1], radius: 17, biomes: ['badlands', 'desert'] },
-  stuntPark: { parts: [], layout: stuntLayout, bombs: [['tnt', 17, 6], ['mine', -17, 6], ['fireworks', 17, -8], ['barrel', -17, -8]], radius: 21, biomes: ['meadow', 'desert', 'badlands', 'snow', 'glowwood', 'blossom', 'jade', 'hollow', 'ember', 'cinder', 'cloudsea', 'hushwood', 'hayfield'] },
-  bowling: { parts: bowlingAlley, bare: [ALLEY.half + 1.2, ALLEY.length / 2 + 3], radius: 22, biomes: ['meadow', 'desert', 'badlands', 'snow', 'glowwood', 'blossom', 'jade', 'hollow', 'ember', 'cinder', 'cloudsea', 'hushwood', 'hayfield'] },
-  iceFort: { parts: iceFort, plants: ring('iceCrystals', 9, i => 1.5 + 0.9 * Math.abs(Math.sin(i * 2.4))), radius: 18, biomes: ['snow'] },
-  temple: { parts: temple(0xd9d2c4, STONE_DARK), sizes: [0.8, 1.1], radius: 16, biomes: ['meadow', 'badlands'] },
-  glowTemple: { parts: temple(0x7f9f9a, 0x47386b, 1), sizes: [0.8, 1.1], radius: 16, biomes: ['glowwood'] },
-  mushroomRing: { parts: [], plants: ring('bigMushroom', 8, i => 0.9 + 0.8 * Math.abs(Math.sin(i * 1.9))).map((p, i) => (i % 2 ? { ...p, kind: i % 4 === 1 ? 'twinCaps' : 'moonBell' } : p)), radius: 20, biomes: ['glowwood'] },
-  podVillage: { parts: podVillage, radius: 18, biomes: ['jade'] },
-  gateGarden: { parts: gateGarden, plants: ring('stoneLantern', 6, () => 1.1), radius: 18, biomes: ['blossom'] },
-  voidSpires: { parts: voidSpires, plants: ring('voidShards', 7, i => 1.6 + (i % 3) * 0.7), radius: 19, biomes: ['hollow'] },
-  emberGate: { parts: emberGate, sizes: [0.9, 1.3], bombs: [['tnt', 9, 8], ['barrel', -9, -8]], radius: 18, biomes: ['ember'] },
-  skyGate: { parts: skyGate, sizes: [0.9, 1.1], radius: 18, biomes: ['cloudsea'] },
-  farm: { parts: [], layout: farmLayout(MEADOW_HOUSES), kit: [{ kind: 'windmill', x: 0, z: -9, scale: 1.7, yaw: 0 }, { kind: 'windPump', x: 0, z: -19, scale: 1, yaw: 0 }], bombs: [['barrel', 0, 10]], radius: 26, biomes: ['hayfield'] },
-  brokenBridge: { parts: brokenBridge, radius: 21, biomes: ['cinder'] },
-  chapel: { parts: chapel, sizes: [0.95, 1.2], plants: ring('mourningViolets', 9, i => 1 + (i % 3) * 0.5), radius: 16, biomes: ['hushwood'] },
+  village: { ...on(RAISED, h => [plaza(20.5, h, [0xb9ae9f, 0xa89d90, 0xc7bba8, 0x9a8f86], 0x7a6f68), ...crossing(20.5, h)]), layout: villageLayout(MEADOW_HOUSES, { ...FURNITURE, middles: ['fountain', 'fountain', 'well', 'bigStall'] }), bombs: [['tnt', 5.5, 3], ['fireworks', -5, -4]], radius: 21, biomes: ['meadow', 'blossom', 'hushwood', 'cloudsea'] },
+  desertVillage: { ...on(RAISED, h => mosaic(20.5, h)), layout: villageLayout(DESERT_HOUSES, { ...FURNITURE, middles: ['well', 'fountain', 'bigStall'] }), bombs: [['barrel', 5.5, 3], ['tnt', -5, -4]], radius: 21, biomes: ['desert', 'badlands', 'cinder'] },
+  snowVillage: { ...on(RAISED, h => sweptYard(20.5, h)), layout: villageLayout(SNOW_HOUSES, { ...FURNITURE, middles: ['campfire', 'campfire', 'well', 'fountain'] }), bombs: [['fireworks', 5.5, 3], ['barrel', -5, -4]], radius: 21, biomes: ['snow'] },
+  pyramid: { ...on(0.5, h => terrace(21.7, h), clad('stone', pyramid)), bare: [23.4, 23.4], sizes: [0.6, 1], radius: 26, biomes: ['desert'] },
+  arch: { ...on(0.6, h => shelves(16.6, h), clad('rock', arch(0xd9774a, 0xa8452f))), sizes: [0.7, 1.1], radius: 17, biomes: ['badlands', 'desert'] },
+  stuntPark: { ...on(0.16, h => stuntPad(20.5, h)), layout: stuntLayout, bombs: [['tnt', 17, 6], ['mine', -17, 6], ['fireworks', 17, -8], ['barrel', -17, -8]], radius: 21, biomes: ['meadow', 'desert', 'badlands', 'snow', 'glowwood', 'blossom', 'jade', 'hollow', 'ember', 'cinder', 'cloudsea', 'hushwood', 'hayfield'] },
+  bowling: { parts: [...boardwalk(ALLEY.half + 3, ALLEY.length / 2 + 4.6), ...bowlingAlley], bare: [ALLEY.half + 3.4, ALLEY.length / 2 + 5], radius: 22, biomes: ['meadow', 'desert', 'badlands', 'snow', 'glowwood', 'blossom', 'jade', 'hollow', 'ember', 'cinder', 'cloudsea', 'hushwood', 'hayfield'] },
+  iceFort: { ...on(0.3, h => frozenPond(16.7, h), clad('ice', iceFort)), plants: ring('iceCrystals', 9, i => 1.5 + 0.9 * Math.abs(Math.sin(i * 2.4))), radius: 18, biomes: ['snow'] },
+  temple: { ...on(0.4, h => templeCourt(15.3, h), clad('stone', temple(0xd9d2c4, STONE_DARK))), sizes: [0.8, 1.1], radius: 16, biomes: ['meadow', 'badlands'] },
+  glowTemple: { ...on(0.4, h => litCourt(14.8, h), clad('stone', temple(0x7f9f9a, 0x47386b, 1))), sizes: [0.8, 1.1], radius: 16, biomes: ['glowwood'] },
+  mushroomRing: { ...on(0.35, h => mossMound(18.7, h)), plants: ring('bigMushroom', 8, i => 0.9 + 0.8 * Math.abs(Math.sin(i * 1.9))).map((p, i) => (i % 2 ? { ...p, kind: i % 4 === 1 ? 'twinCaps' : 'moonBell' } : p)), radius: 20, biomes: ['glowwood'] },
+  podVillage: { ...on(0.3, h => lilyPads(16.7, h, [[-8, -5, 4.6], [8.5, -4, 3.8], [1.5, 10, 3.2], [-9.5, 8.5, 2.6]]), clad('plaster', podVillage)), radius: 18, biomes: ['jade'] },
+  gateGarden: { ...on(0.35, h => rakedGarden(16.7, h), clad('planks', gateGarden)), plants: ring('stoneLantern', 6, () => 1.1), radius: 18, biomes: ['blossom'] },
+  voidSpires: { ...on(0.45, h => splinters(17.7, h), clad('rock', voidSpires)), plants: ring('voidShards', 7, i => 1.6 + (i % 3) * 0.7), radius: 19, biomes: ['hollow'] },
+  emberGate: { ...on(0.4, h => columns(16.7, h), clad('rock', emberGate)), sizes: [0.9, 1.3], bombs: [['tnt', 9, 8], ['barrel', -9, -8]], radius: 18, biomes: ['ember'] },
+  skyGate: { ...on(0.5, h => cloudCourt(16.7, h), skyGate), sizes: [0.9, 1.1], radius: 18, biomes: ['cloudsea'] },
+  farm: { ...on(0.12, h => farmyard(24.7, h)), layout: farmLayout(MEADOW_HOUSES), kit: [{ kind: 'windmill', x: 0, z: -9, scale: 1.7, yaw: 0 }, { kind: 'windPump', x: 0, z: -19, scale: 1, yaw: 0 }], bombs: [['barrel', 0, 10]], radius: 26, biomes: ['hayfield'] },
+  brokenBridge: { ...on(0.35, h => crackedBed(19.7, h), clad('stone', brokenBridge)), radius: 21, biomes: ['cinder'] },
+  chapel: { ...on(0.3, h => churchyard(14.7, h), clad('stone', chapel)), sizes: [0.95, 1.2], plants: ring('mourningViolets', 9, i => 1 + (i % 3) * 0.5), radius: 16, biomes: ['hushwood'] },
 } as const satisfies Record<string, StructureSpec>;
 
 export type StructureKind = keyof typeof STRUCTURES;

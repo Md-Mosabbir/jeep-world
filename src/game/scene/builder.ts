@@ -1,4 +1,5 @@
 /** Builds one low-poly mesh out of simple painted parts. */
+import { SKINS, type Skin } from "./skins";
 import { soften, type Soup } from "./soften";
 import { BufferAttribute, BufferGeometry, Euler, Matrix4, Quaternion, Vector3 } from "three/webgpu";
 
@@ -11,6 +12,10 @@ interface PartOpts {
   spin?: number;
   /** A number per part (e.g. which flower head), for a colour picked in the shader. 0 = keep its colour. */
   tag?: number;
+  /** What it is painted as (see skins.ts). */
+  skin?: Skin;
+  /** Round things: this many metres from the middle to the side, so that their skin runs around them. */
+  round?: number;
 }
 
 /**
@@ -25,10 +30,14 @@ export class Builder {
   private spin: number[] = [];
   private tag: number[] = [];
   private normal: number[] = [];
+  private look: number[] = [];
   private readonly a = new Vector3();
   private readonly b = new Vector3();
   private readonly c = new Vector3();
   private readonly n = new Vector3();
+
+  /** `skin` is what parts are painted as unless they say. */
+  constructor(private readonly skin: Skin = "plain") {}
 
   /** With `colour` null the shape's own colours are kept. */
   add(g: BufferGeometry, m: Matrix4, colour: RGB | null, o: PartOpts = {}): this {
@@ -36,6 +45,7 @@ export class Builder {
     geo.applyMatrix4(m);
     const p = geo.getAttribute("position");
     const own = colour ? null : geo.getAttribute("color");
+    const skins = geo.getAttribute("skin");
     const soup: Soup = { pos: [], col: [] };
     for (let i = 0; i < p.count; i += 3) {
       this.a.fromBufferAttribute(p, i);
@@ -52,7 +62,8 @@ export class Builder {
         else soup.col.push(own!.getX(i + k), own!.getY(i + k), own!.getZ(i + k));
       }
     }
-    const { pos, col, normal } = soften(soup);
+    const { pos, col, normal, from } = soften(soup);
+    this.lay(pos, m, i => (skins && o.skin === undefined ? skins.getX(from[i]!) : SKINS[o.skin ?? this.skin]), o.round);
     for (const v of pos) this.pos.push(v);
     for (const v of col) this.col.push(v);
     for (const v of normal) this.normal.push(v);
@@ -62,6 +73,43 @@ export class Builder {
       this.tag.push(o.tag ?? 0);
     }
     if (geo !== g) geo.dispose();
+    g.dispose();
+    return this;
+  }
+
+  /** Where each point lies on its own surface in metres, whichever way the part is turned. */
+  private lay(pos: number[], m: Matrix4, skin: (corner: number) => number, round?: number): void {
+    const place = new Vector3();
+    const back = new Quaternion();
+    m.decompose(place, back, new Vector3());
+    back.invert();
+    const p = [new Vector3(), new Vector3(), new Vector3()] as const;
+    const n = new Vector3();
+    for (let t = 0; t < pos.length; t += 9) {
+      p.forEach((v, k) => v.fromArray(pos, t + k * 3).sub(place).applyQuaternion(back));
+      n.subVectors(p[1], p[0]).cross(this.a.subVectors(p[2], p[0])).normalize();
+      const flat = Math.hypot(n.x, n.z);
+      const mid = Math.atan2(p[0].x + p[1].x + p[2].x, p[0].z + p[1].z + p[2].z);
+      const id = skin(t / 3);
+      for (const v of p) {
+        if (Math.abs(n.y) > 0.9) this.look.push(v.x, v.z, id);
+        else if (round) {
+          let a = Math.atan2(v.x, v.z) - mid;
+          a -= Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
+          // Up a slanted side, along the slant.
+          this.look.push((mid + a) * round, v.y / Math.max(0.3, flat), id);
+        } else {
+          const u = (v.x * n.z - v.z * n.x) / flat;
+          this.look.push(u, v.y * flat - ((v.x * n.x + v.z * n.z) / flat) * n.y, id);
+        }
+      }
+    }
+  }
+
+  /** Adds a shape another builder has made, as it is. */
+  join(g: BufferGeometry): this {
+    const into = { position: this.pos, color: this.col, glow: this.glow, spin: this.spin, tag: this.tag, normal: this.normal, look: this.look };
+    for (const [name, list] of Object.entries(into)) for (const v of g.getAttribute(name).array) list.push(v);
     g.dispose();
     return this;
   }
@@ -110,6 +158,7 @@ export class Builder {
     g.setAttribute("glow", new BufferAttribute(new Float32Array(this.glow), 1));
     g.setAttribute("spin", new BufferAttribute(new Float32Array(this.spin), 1));
     g.setAttribute("tag", new BufferAttribute(new Float32Array(this.tag), 1));
+    g.setAttribute("look", new BufferAttribute(new Float32Array(this.look), 3));
     g.setAttribute("normal", new BufferAttribute(new Float32Array(this.normal), 3));
     g.computeBoundingSphere();
     return g;

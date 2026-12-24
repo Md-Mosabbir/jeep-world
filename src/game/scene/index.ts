@@ -94,6 +94,7 @@ import { BOARDS, Boards, type NearBoard } from "./boards";
 import { decodePng } from "./png";
 import { World } from "./terrain";
 import { Rings, waterMaterial } from "./water";
+import { onApron } from "./kit";
 import { PowerLine } from "./power-line";
 import { Autopilot, Vehicle, WHEELS, type DriveInput } from "../vehicle";
 import { WeatherClock, remapClamp, weatherLabel, type WeatherName } from "./weather";
@@ -616,6 +617,7 @@ export async function createDemo(
     bladeFor: quality.grass.bladeFor,
     fieldSize: grassWidth,
     ground: field,
+    cleared: (x, z) => onApron(world, x, z, CHUNK_SIZE, quality.density),
     shading,
     wind: props.foliage.wind,
     perlin: props.foliage.perlin,

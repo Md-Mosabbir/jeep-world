@@ -1,7 +1,8 @@
 /** The shapes structures and pieces are built from. Local +z is the front. */
 import { hash2 } from '../scene/hash';
 import type { Paint, TownPiece } from '../scene/town';
-import type { KitPart, Part } from './blueprint';
+import type { Skin } from '../scene/skins';
+import type { Blueprint, KitPart, Part } from './blueprint';
 
 export const STONE = 0xb3a898;
 export const STONE_DARK = 0x8f867a;
@@ -13,6 +14,11 @@ export const YELLOW = 0xffc32e;
 
 /** Everything goes this far into the ground, so nothing floats. */
 export const DEEP = 1.5;
+
+/** The same parts, those that don't say otherwise painted as `skin`. */
+export const clad = (skin: Skin, parts: Blueprint): Blueprint => parts.map(p => ('piece' in p || p.skin ? p : { ...p, skin }));
+/** The same parts, higher up. */
+export const lifted = (up: number, parts: Blueprint): Blueprint => parts.map(p => ({ ...p, at: [p.at[0], p.at[1] + up, p.at[2]] }));
 
 export const post = (x: number, z: number, height: number, bottom: number, top: number, colour: number, sides = 8, y = 0, more: Partial<Part> = {}): Part =>
   ({ at: [x, y + height / 2 - (y ? 0 : DEEP / 2), z], colour, ...more, drum: { bottom, top, height: height + (y ? 0 : DEEP), sides } }) as Part;
@@ -94,7 +100,7 @@ export function house(x: number, z: number, yaw: number, { paint, steep, floors,
     block(x, floors * CELL * 0.5, z, 2 * CELL - 0.75, floors * CELL - 0.4, long * CELL - 0.75, 0xffd27a, { turn: [0, yaw, 0], glow: 0.7, solid: false }),
     hide(block(x, (floors * CELL - DEEP) / 2, z, 2 * CELL, floors * CELL + DEEP, long * CELL, 0xf1e7d4, { turn: [0, yaw, 0] })),
     hide(block(x, (floors + 0.35) * CELL, z, CELL, 0.7 * CELL, long * CELL, 0xc8553d, { turn: [0, yaw, 0] })),
-    block(x, -0.6, z, 2 * CELL - 0.1, 1.3, long * CELL - 0.1, STONE_DARK, { turn: [0, yaw, 0], solid: false }),
+    block(x, -0.6, z, 2 * CELL - 0.1, 1.3, long * CELL - 0.1, STONE_DARK, { turn: [0, yaw, 0], solid: false, skin: 'stone' }),
   );
   return out;
 }

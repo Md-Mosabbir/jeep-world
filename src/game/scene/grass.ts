@@ -105,6 +105,8 @@ const NONE = DataUtils.toHalfFloat(255);
 const BATCH = 64;
 
 export interface GrassOptions {
+  /** Where something stands on ground of its own and nothing grows. */
+  cleared?: (x: number, z: number) => boolean;
   /** Blades per side of the field (his `subdivisions`, 280). */
   subdivisions: number;
   /** Field width in metres (his `size`). At most MAP x cell - 4. */
@@ -208,12 +210,14 @@ export class Grass {
   private uploadPending = false;
   private readonly half: number;
   private readonly ground: DrawnGround;
+  private readonly cleared: (x: number, z: number) => boolean;
 
   constructor(
     private readonly world: World,
     group: Group,
     opts: GrassOptions,
   ) {
+    this.cleared = opts.cleared ?? (() => false);
     this.ground = opts.ground ?? { normalY: (x, z) => world.normalY(x, z, 0.8), height: (x, z) => world.height(x, z) };
     this.center = opts.center ?? uniform(new Vector2()).setGroup(renderGroup);
     this.cell = opts.cell ?? CELL;
@@ -558,7 +562,7 @@ export class Grass {
     const { world, data: d, looks, cell: CELL } = this;
     const up = this.ground.normalY(x, z);
     if (up === null) return false;
-    const grass = DataUtils.toHalfFloat(isGrassy(world.ground(x, z, up)) ? 1 : 0);
+    const grass = DataUtils.toHalfFloat(isGrassy(world.ground(x, z, up)) && !this.cleared(x, z) ? 1 : 0);
     const look = world.grass(x, z);
     const key = DataUtils.toHalfFloat(grassKey(i * 2, j * 2));
     for (let dj = 0; dj < 2; dj++) {

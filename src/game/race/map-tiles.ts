@@ -1,13 +1,12 @@
 /** Pictures of the land from above, in square tiles, made when first looked at. */
 import { linearToSrgb } from '../scene/palette';
-import { mixColour, type Weights } from '../world/biomes';
+import { mixColour, mixLake, type Weights } from '../world/biomes';
 
 export const TILE_PX = 96;
 /** The land is measured every this many pixels and drawn smooth in between. */
 const STEP_PX = 3;
 const N = TILE_PX / STEP_PX;
 const KEEP = 400;
-const LAKE = [70, 150, 190] as const;
 const HOUSE = '#3a2f2a';
 
 export interface MapWorld {
@@ -53,7 +52,7 @@ export class MapTiles {
         const light = 1 + Math.max(-0.3, Math.min(0.3, ((h - before) / step) * 1.1));
         before = h;
         const w = world.water(x, z);
-        const c = w && w.d < 1 ? LAKE : mixColour(world.biomes(x, z), 'floor').map(v => linearToSrgb(v) * 255 * light);
+        const c = (w && w.d < 1 ? mixLake(world.biomes(x, z), 1).map(v => linearToSrgb(v) * 255) : mixColour(world.biomes(x, z), 'floor').map(v => linearToSrgb(v) * 255 * light));
         const k = (py * N + px) * 4;
         image.data.set([c[0]!, c[1]!, c[2]!, 255], k);
       }

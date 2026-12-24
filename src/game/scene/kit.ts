@@ -43,13 +43,15 @@ import type { Town } from "./town";
 import { plantMaterial } from "./plant-material";
 import { MARKET, STRUCTURES, STRUCTURE_KINDS, WINDMILL, type StructureKind } from "../world/structures";
 import { PIECES, PIECE_KINDS, type PieceKind } from "../world/pieces";
-import { blueprintGeometry } from "../world/blueprint";
+import { blueprintGeometry, type Blueprint } from "../world/blueprint";
+import { APRONS, type Aproned } from "../world/grounds";
 import {
   defaultMaterial,
   type ShadingContext,
   type Wind,
 } from "./foliage";
 import { linear } from "./palette";
+import { skinned } from "./skins";
 import { isTaken, settle, takenBy } from "./footing";
 import { hash2, type World } from "./terrain";
 import type { Biome } from "../world/biomes";
@@ -134,7 +136,7 @@ const INK = C(0x222222);
 
 /** One 2.5 m length of rail fence along local z: two posts, two rails. */
 export function fenceGeometry(): BufferGeometry {
-  const b = new Builder();
+  const b = new Builder("planks");
   for (const z of [-1.25, 1.25])
     b.add(
       new BoxGeometry(0.16, 2.3, 0.16),
@@ -283,7 +285,7 @@ export function lampGeometry(): BufferGeometry {
 
 /** Standing stones: two uprights with a lintel, and three more in a broken ring. */
 export function stonesGeometry(): BufferGeometry {
-  const b = new Builder();
+  const b = new Builder("rock");
   const r = seeded(77);
   b.add(new BoxGeometry(0.8, 3.4, 0.6), at(-0.9, 1.2, 0, 0, 0, 0.03), STONE, {
     top: MOSS,
@@ -433,7 +435,7 @@ export function windPumpGeometry(): BufferGeometry {
 
 /** A park bench (his Benches): slatted seat and back on dark iron legs. */
 export function benchGeometry(): BufferGeometry {
-  const b = new Builder();
+  const b = new Builder("planks");
   for (const x of [-0.85, 0.85]) {
     b.add(new BoxGeometry(0.08, 0.48, 0.5), at(x, 0.24, 0), IRON);
     b.add(new BoxGeometry(0.08, 0.6, 0.08), at(x, 0.72, -0.24, -0.2), IRON);
@@ -456,7 +458,7 @@ export function benchGeometry(): BufferGeometry {
 
 /** A pile of bricks (his Bricks): a half-built wall and a few spilled on the grass. */
 export function bricksGeometry(): BufferGeometry {
-  const b = new Builder();
+  const b = new Builder("stone");
   const r = seeded(41);
   const bw = 0.44;
   for (let row = 0; row < 5; row++) {
@@ -489,7 +491,7 @@ export function bricksGeometry(): BufferGeometry {
 
 /** His explosive crates: a red stack with yellow bands, one fallen off. */
 export function cratesGeometry(): BufferGeometry {
-  const b = new Builder();
+  const b = new Builder("planks");
   const crate = (x: number, y: number, z: number, ry: number, rz = 0) => {
     b.add(new BoxGeometry(0.8, 0.8, 0.8), at(x, y, z, 0, ry, rz), CRATE, {
       top: CRATE,
@@ -550,7 +552,7 @@ export function conesGeometry(): BufferGeometry {
 
 /** His Toilet area's joke: a lone wooden outhouse with a moon cut in the door. */
 export function outhouseGeometry(): BufferGeometry {
-  const b = new Builder();
+  const b = new Builder("planks");
   b.add(new BoxGeometry(1.2, 2.1, 1.2), at(0, 1.05, 0), WOOD, {
     top: WOOD_CUT,
   });
@@ -607,7 +609,7 @@ export function lanternsGeometry(): BufferGeometry {
 
 /** His Cookie area: a little stand with a striped awning and a giant cookie on top. */
 export function standGeometry(): BufferGeometry {
-  const b = new Builder();
+  const b = new Builder("planks");
   b.add(new BoxGeometry(2.2, 1.0, 1.0), at(0, 0.5, 0), WOOD, { top: WOOD_CUT });
   b.add(new BoxGeometry(2.3, 0.08, 1.1), at(0, 1.02, 0), WOOD_DARK);
   for (const x of [-1.05, 1.05])
@@ -699,7 +701,7 @@ export const LANTERN_Y = 13.2;
 
 /** A lighthouse: red and white bands on a rocky base, a lantern that lights up at night. */
 export function lighthouseGeometry(): BufferGeometry {
-  const b = new Builder();
+  const b = new Builder("plaster");
   const r = seeded(41);
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2 + r();
@@ -736,7 +738,7 @@ export function rampGeometry(
   height: number,
   halfWidth: number,
 ): BufferGeometry {
-  const b = new Builder();
+  const b = new Builder("planks");
   const slope = Math.atan2(height, length);
   const deck = Math.hypot(length, height);
   const planks = 6;
@@ -1000,7 +1002,17 @@ const KINDS: Record<KitKind, KindSpec> = {
   gantry: { geometry: gantryGeometry, perChunk: 0.3, shadows: true },
 };
 
+// What stands by itself beside the road has its own small piece of ground.
+for (const [kind, parts] of Object.entries(APRONS) as [Aproned, Blueprint][]) {
+  const spec = KINDS[kind];
+  const bare = spec.geometry!;
+  spec.geometry = (town) => new Builder().join(bare(town)).join(blueprintGeometry(parts)).build();
+}
+
 export interface KitOptions {
+  perlin: import("three/webgpu").Texture;
+  /** Skins drawn on what is built; plain colours without. */
+  painted: boolean;
   ctx: ShadingContext;
   wind: Wind;
   /** 0 by day, 1 at night. */
@@ -1063,7 +1075,7 @@ export class Kit {
         ? glow.mul(o.night.mul(0.75).add(0.3))
         : null;
     const m = defaultMaterial(o.ctx, {
-      colorNode: colour,
+      colorNode: o.painted ? skinned(colour, attribute<"vec3">("look", "vec3"), o.perlin) : colour,
       groundY: extra.y,
       ...(glowNode ? { glowNode: glowNode as unknown as Node<"float"> } : {}),
       ...(spec.glowGain ? { glowGain: spec.glowGain } : {}),
@@ -1378,6 +1390,7 @@ function planEverything(
         hash2(run, side, world.seed + 911) < 0.4 &&
         world.forest(x, z) < 0.5 &&
         offWater(x, z) &&
+        !world.sites.onWay(x, z, 1.6) &&
         !onRoadFeature(world, z);
       // A gap now and then, like a fallen rail.
       if (on && hash2(Math.round(z), side, world.seed + 912) > 0.08) {
@@ -1496,8 +1509,33 @@ function planEverything(
 const GREEN: readonly Biome[] = ["meadow", "blossom", "hushwood", "cloudsea", "hayfield"];
 const GREEN_ONLY = new Set<KitKind>(["hay", "log", "stump"]);
 
+/** Plans already made: the props job and the grass both ask for them. */
+const plans = new WeakMap<World, Map<string, Placement[]>>();
+
 /** Where the kit's props go on one chunk, leaving out what doesn't suit the biome. */
 export function planKit(world: World, cx: number, cz: number, size: number, density: number): Placement[] {
+  let made = plans.get(world);
+  if (!made || made.size > 600) plans.set(world, (made = new Map()));
+  const key = `${cx},${cz},${size},${density}`;
+  let plan = made.get(key);
+  if (!plan) made.set(key, (plan = planAnew(world, cx, cz, size, density)));
+  return plan;
+}
+
+/** Whether something with ground of its own stands here, so that no grass grows through it. */
+export function onApron(world: World, x: number, z: number, size: number, density: number): boolean {
+  const reach = 6;
+  for (let cz = Math.floor((z - reach) / size); cz <= Math.floor((z + reach) / size); cz++)
+    for (let cx = Math.floor((x - reach) / size); cx <= Math.floor((x + reach) / size); cx++)
+      for (const p of planKit(world, cx, cz, size, density)) {
+        const r = CLEAR[p.kind];
+        if (r && Math.hypot(p.x - x, p.z - z) < r * p.scale) return true;
+      }
+  return false;
+}
+const CLEAR: Partial<Record<KitKind, number>> = { windmill: 3.8, windPump: 2.4, stones: 4.8, camp: 5.6, outhouse: 1.8, bench: 2.4, stand: 5.6, lanterns: 3.4, crates: 2, bricks: 2.2 };
+
+function planAnew(world: World, cx: number, cz: number, size: number, density: number): Placement[] {
   return planEverything(world, cx, cz, size, density)
     .filter((p) => !GREEN_ONLY.has(p.kind) || GREEN.includes(world.biome(p.x, p.z)))
     // No fence runs along a steep bank.

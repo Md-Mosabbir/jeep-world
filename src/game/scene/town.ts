@@ -3,6 +3,7 @@
  * packed by tools/plants/build.mjs. Each fits a cell one unit wide and high;
  * walls stand on the cell's +x side.
  */
+import { SKINS, type Skin } from './skins';
 import { BufferAttribute, BufferGeometry, Color } from 'three/webgpu';
 
 export const TOWN_PIECES = [
@@ -46,12 +47,15 @@ export function readTown(file: ArrayBuffer): Town {
   return out;
 }
 
+const SKIN_OF: Record<keyof typeof ROLES, Skin> = { plaster: 'plaster', stone: 'stone', wood: 'plain', boards: 'planks', green: 'tiles', red: 'tiles' };
+
 const roles = Object.entries(ROLES).map(([role, hex]) => ({ role: role as keyof Paint, is: new Color(hex), hsl: new Color(hex).getHSL({ h: 0, s: 0, l: 0 }) }));
 
 /** A copy of the piece in the biome's colours; lighter and darker shades of a colour stay so. */
 export function painted(piece: BufferGeometry, paint: Paint): BufferGeometry {
   const g = piece.clone();
   const colours = g.getAttribute('color');
+  const skins = new Float32Array(colours.count);
   const c = new Color();
   const hsl = { h: 0, s: 0, l: 0 };
   for (let i = 0; i < colours.count; i++) {
@@ -63,10 +67,12 @@ export function painted(piece: BufferGeometry, paint: Paint): BufferGeometry {
       const d = 3 * Math.min(turn, 1 - turn) + Math.abs(hsl.s - r.hsl.s) + Math.abs(hsl.l - r.hsl.l);
       if (d < off) (off = d), (best = r);
     }
+    skins[i] = SKINS[off > 0.8 ? 'plain' : SKIN_OF[best.role]];
     const to = paint[best.role];
     if (to === undefined || off > 0.8) continue;
     c.set(to).multiplyScalar(Math.min(1.5, (hsl.l + 0.05) / (best.hsl.l + 0.05)));
     colours.setXYZ(i, Math.min(1, c.r), Math.min(1, c.g), Math.min(1, c.b));
   }
+  g.setAttribute('skin', new BufferAttribute(skins, 1));
   return g;
 }

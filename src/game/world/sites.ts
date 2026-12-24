@@ -22,6 +22,8 @@ export const CAVE = {
   slope: 0.32,
   headroom: 7,
 };
+/** Paths: how far the road may be from a place's edge, half their width, and how far they wind (m). */
+export const WAY = { reach: 70, half: 1.9, bend: 2.2 } as const;
 /** Spots tried in each square before leaving it empty. */
 const TRIES = 8;
 /** A castle is tried for this often. */
@@ -41,6 +43,8 @@ export interface Structure {
   radius: number;
   /** 1 is the size it is drawn at. */
   scale: number;
+  /** Where its path meets the road, or null when the road is too far off or water lies between. */
+  way: readonly [x: number, z: number] | null;
 }
 
 export interface Cave {
@@ -63,6 +67,7 @@ export interface Land {
   roadDistance(x: number, z: number): number;
   biome(x: number, z: number): Biome;
   nearLake(x: number, z: number, room: number): boolean;
+  inLake(x: number, z: number): boolean;
 }
 
 export class Sites {
@@ -174,7 +179,37 @@ export class Sites {
     if (!structuresOf(land.biome(x, z)).includes(kind)) return null;
     // A castle's gate faces the road.
     const turn = isCastle(kind) ? (x > land.roadX(z) ? -1 : 1) : Math.floor(h(7) * 4);
-    return { kind, x, z, yaw: spot.along + turn * (Math.PI / 2), level: (lo + hi) / 2, floor: floor * scale, radius, scale };
+    return { kind, x, z, yaw: spot.along + turn * (Math.PI / 2), level: (lo + hi) / 2, floor: floor * scale, radius, scale, way: this.wayTo(x, z, radius) };
+  }
+
+  /** The nearest spot of road, if a path from a place gets there over dry land. */
+  private wayTo(x: number, z: number, radius: number): readonly [number, number] | null {
+    const { land } = this;
+    let best: readonly [number, number] | null = null;
+    let least = radius + WAY.reach;
+    for (let d = -60; d <= 60; d += 6) {
+      const far = Math.hypot(land.roadX(z + d) - x, d);
+      if (far < least) (least = far), (best = [land.roadX(z + d), z + d]);
+    }
+    if (!best) return null;
+    for (let t = 0.1; t < 1; t += 0.1) if (land.inLake(x + (best[0] - x) * t, z + (best[1] - z) * t)) return null;
+    return best;
+  }
+
+  /** Whether a path from a structure to the road runs here, `more` metres wider than it is. */
+  onWay(x: number, z: number, more = 0): boolean {
+    if (Math.abs(this.land.roadDistance(x, z)) > WAY.reach + 60) return false;
+    return this.structuresNear(x, z, WAY.reach + 50).some(s => {
+      if (!s.way) return false;
+      const [ex, ez] = [s.way[0] - s.x, s.way[1] - s.z];
+      const long = Math.hypot(ex, ez);
+      const [px, pz] = [x - s.x, z - s.z];
+      const t = (px * ex + pz * ez) / (long * long);
+      if (t < 0 || t > 1) return false;
+      // It winds a little, and is widest at both ends.
+      const side = (px * ez - pz * ex) / long - Math.sin(t * Math.PI * 2) * WAY.bend;
+      return Math.abs(side) < WAY.half + more + 1.2 * (2 * t - 1) ** 4;
+    });
   }
 
   /** Castles stay well inside their square: their ground is wider than anyone looks for in the next one. */

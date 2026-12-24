@@ -44,8 +44,8 @@ type HouseKind = (typeof MEADOW_HOUSES)[number] | (typeof DESERT_HOUSES)[number]
 const named = (names: readonly HouseKind[], parts: Blueprint[]) => Object.fromEntries(names.map((n, i) => [n, parts[i]!]));
 const HOUSES = { ...named(MEADOW_HOUSES, meadow), ...named(DESERT_HOUSES, desert), ...named(SNOW_HOUSES, snow) } as Record<HouseKind, Blueprint>;
 
-const kicker = (colour: number): Blueprint => [ramp(0, -5, 7, 10, 3.4, colour)];
-const quarter = (colour: number): Blueprint => [ramp(0, -4, 5, 8, 4.6, colour)];
+const kicker = (colour: number): Blueprint => [{ ...ramp(0, -5, 7, 10, 3.4, colour), skin: 'planks' }];
+const quarter = (colour: number): Blueprint => [{ ...ramp(0, -4, 5, 8, 4.6, colour), skin: 'planks' }];
 
 const OTHERS = {
   lamp: [{ piece: 'lantern', at: [0, 0, 0], scale: 2.4 }],
@@ -61,10 +61,10 @@ const OTHERS = {
   cartHigh: [{ piece: 'cart-high', at: [0, 0, 0], scale: 2.4 }],
   fountain: [{ piece: 'fountain-round-detail', at: [0, 0, 0], scale: 2.2 }, hide(post(0, 0, 1, 2.2, 2.2, STONE, 10))],
   well: [
-    post(0, 0, 0.9, 1, 0.95, STONE, 10),
+    post(0, 0, 0.9, 1, 0.95, STONE, 10, 0, { skin: 'stone' }),
     post(0, 0, 0.04, 0.72, 0.72, 0x2f5f7a, 10, 0.9, { solid: false }),
     ...[-0.85, 0.85].map(x => block(x, 1.4, 0, 0.14, 2.4, 0.14, WOOD)),
-    { at: [0, 2.75, 0], turn: [0, Math.PI / 4, 0], colour: 0xb8553d, drum: { bottom: 1.55, top: 0.1, height: 0.8, sides: 4 } },
+    { at: [0, 2.75, 0], turn: [0, Math.PI / 4, 0], colour: 0xb8553d, skin: 'tiles', drum: { bottom: 1.55, top: 0.1, height: 0.8, sides: 4 } },
   ],
   campfire: [
     ...Array.from({ length: 7 }, (_, i) => post(Math.sin((i / 7) * 6.283) * 1.2, Math.cos((i / 7) * 6.283) * 1.2, 0.3, 0.32, 0.22, STONE_DARK, 6, 0, { solid: false })),
@@ -73,7 +73,7 @@ const OTHERS = {
     post(0.1, 0.1, 0.8, 0.35, 0.02, 0xffd257, 6, 0.3, { glow: 1, solid: false }),
   ],
   barrels: [[-0.5, 0], [0.5, 0.2], [0, 0.95]].flatMap(([x, z]) => [
-    post(x!, z!, 1.1, 0.42, 0.42, WOOD, 10, 0, { top: 0xc9a06a }),
+    post(x!, z!, 1.1, 0.42, 0.42, WOOD, 10, 0, { top: 0xc9a06a, skin: 'planks' }),
     post(x!, z!, 0.12, 0.45, 0.45, 0x4a4a50, 10, 0.5, { solid: false }),
   ]),
   woodpile: [[-0.7, 0.3], [0, 0.3], [0.7, 0.3], [-0.35, 0.88], [0.35, 0.88], [0, 1.46]].map(([x, y]) => ({
@@ -89,7 +89,7 @@ const OTHERS = {
   kickerRed: kicker(RED),
   quarterYellow: quarter(YELLOW),
   quarterRed: quarter(RED),
-  jumpTable: [block(0, 2.4 / 2 - DEEP / 2, 0, 7, 2.4 + DEEP, 5, WOOD)],
+  jumpTable: [block(0, 2.4 / 2 - DEEP / 2, 0, 7, 2.4 + DEEP, 5, WOOD, { skin: 'planks' })],
   stuntFlag: [post(0, 0, 6, 0.12, 0.12, 0xf7f3ea), block(0.8, 5.4, 0, 1.5, 0.9, 0.08, RED, { solid: false })],
 } as const satisfies Record<string, Blueprint>;
 

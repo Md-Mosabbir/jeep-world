@@ -16,7 +16,7 @@ import {
   type Group,
   type Material,
 } from "three/webgpu";
-import { mixColour, mixLake } from "../world/biomes";
+import { mixColour, mixLake, mixWater } from "../world/biomes";
 import { GROUND_SQUARE } from "../physics/physics-world";
 import { linear, mixRgb } from "./palette";
 import { LAKE_CELL, isGrassy, type Lake, type World } from "./terrain";
@@ -85,10 +85,10 @@ function* chunkSteps(
   }
   // Lakes reaching into this chunk (usually none).
   const lakes: Lake[] = [];
-  const lc0x = Math.floor((x0 - 120) / LAKE_CELL);
-  const lc1x = Math.floor((x0 + CHUNK_SIZE + 120) / LAKE_CELL);
-  const lc0z = Math.floor((z0 - 120) / LAKE_CELL);
-  const lc1z = Math.floor((z0 + CHUNK_SIZE + 120) / LAKE_CELL);
+  const lc0x = Math.floor((x0 - 160) / LAKE_CELL);
+  const lc1x = Math.floor((x0 + CHUNK_SIZE + 160) / LAKE_CELL);
+  const lc0z = Math.floor((z0 - 160) / LAKE_CELL);
+  const lc1z = Math.floor((z0 + CHUNK_SIZE + 160) / LAKE_CELL);
   for (let j = lc0z; j <= lc1z; j++) {
     for (let i = lc0x; i <= lc1x; i++) {
       const l = world.lakeIn(i, j);
@@ -223,7 +223,7 @@ function* chunkSteps(
   g.setIndex(new BufferAttribute(idx, 1));
   g.computeBoundingSphere();
   g.userData.water =
-    wdepth && wlevel ? buildWaterGeometry(pos, wdepth, wlevel, segments) : null;
+    wdepth && wlevel ? buildWaterGeometry(pos, wdepth, wlevel, segments, (x, z) => mixWater(world.biomes(x, z))) : null;
   return g;
 }
 
@@ -245,6 +245,7 @@ function buildWaterGeometry(
   depth: Float32Array,
   level: Float32Array,
   segments: number,
+  look: (x: number, z: number) => ReturnType<typeof mixWater>,
 ): BufferGeometry | null {
   const n = segments + 1;
   const keep: number[] = [];
@@ -267,6 +268,14 @@ function buildWaterGeometry(
     pos[k * 3 + 1] = depth[k]! > -50 ? level[k]! : ground[k * 3 + 1]!;
     pos[k * 3 + 2] = ground[k * 3 + 2]!;
   }
+  const tint = new Float32Array(n * n * 3);
+  const shine = new Float32Array(n * n * 2);
+  for (const a of keep)
+    for (const k of [a, a + 1, a + n, a + n + 1]) {
+      const l = look(pos[k * 3]!, pos[k * 3 + 2]!);
+      tint.set(l.tint, k * 3);
+      shine.set([l.glow, l.lava], k * 2);
+    }
   const idx = new Uint16Array(keep.length * 6);
   keep.forEach((a, o) =>
     idx.set([a, a + n, a + 1, a + 1, a + n, a + n + 1], o * 6),
@@ -281,6 +290,8 @@ function buildWaterGeometry(
     ),
   );
   g.setIndex(new BufferAttribute(idx, 1));
+  g.setAttribute("tint", new BufferAttribute(tint, 3));
+  g.setAttribute("shine", new BufferAttribute(shine, 2));
   g.computeBoundingSphere();
   return g;
 }

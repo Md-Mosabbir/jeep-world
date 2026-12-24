@@ -96,6 +96,9 @@ export class Props {
     this.kit = new Kit(group, {
       ctx: opts.shading,
       wind: this.foliage.wind,
+      perlin: this.foliage.perlin,
+      // Not at low quality: it is a few more reads per pixel.
+      painted: opts.shadows,
       night: opts.night,
       maxChunks: opts.maxChunks,
       density: opts.density,

@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { PhysicsWorld, type Solid } from '../../src/game/physics/physics-world';
 import { loadRapier, RAPIER } from '../../src/game/physics/rapier';
 import { CHUNK_SIZE, NEAR_SEGMENTS } from '../../src/game/scene/chunks';
+import { APRONS } from '../../src/game/world/grounds';
 import { unevenness } from '../../src/game/scene/footing';
 import { planKit } from '../../src/game/scene/kit';
 import { QUALITY } from '../../src/game/scene/quality';
@@ -69,7 +70,7 @@ describe('what stands on it', () => {
       for (let cx = -2; cx <= 2; cx++)
         for (const p of planKit(world, cx, cz, CHUNK_SIZE, 1)) {
           if (!['hay', 'camp', 'stand', 'crates', 'bricks', 'bench'].includes(p.kind)) continue;
-          expect(unevenness(world, p.x, p.z, p.scale).drop, p.kind).toBeLessThanOrEqual(p.sink * p.scale + 0.05);
+          expect(unevenness(world, p.x, p.z, p.scale).drop, p.kind).toBeLessThanOrEqual((p.sink + (p.kind in APRONS ? 1.2 : 0)) * p.scale + 0.05);
         }
   });
 });

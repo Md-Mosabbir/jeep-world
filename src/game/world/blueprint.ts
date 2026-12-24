@@ -7,6 +7,7 @@ import { axisAngle, mul, rotate, type Quat, type V3 } from '../physics/math';
 import type { Solid } from '../physics/physics-world';
 import { Builder, at } from '../scene/builder';
 import { hash2 } from '../scene/hash';
+import type { Skin } from '../scene/skins';
 import { linear } from '../scene/palette';
 import { TOWN_SOLIDS } from './solids';
 import { painted, type Paint, type Town, type TownPiece } from '../scene/town';
@@ -25,6 +26,8 @@ interface Common {
   solid?: boolean;
   /** The top is laid with stones of these colours (drums only; see plaza in masonry.ts). */
   cobbles?: readonly number[];
+  /** What it is painted as (see skins.ts). */
+  skin?: Skin;
   /** Stands in for kit pieces when you hit it; only seen if the kit is missing. */
   hidden?: boolean;
 }
@@ -60,10 +63,10 @@ export function blueprintGeometry(parts: Blueprint, town: Town | null = null): B
       continue;
     }
     if (p.hidden && town) continue;
-    if (p.cobbles && 'drum' in p) b.add(cobbleStones(p.drum.top, p.drum.bottom, p.drum.height, p.cobbles), at(...p.at), null);
+    if (p.cobbles && 'drum' in p) b.add(cobbleStones(p.drum.top, p.drum.bottom, p.drum.height, p.cobbles), at(...p.at), null, { skin: 'plain' });
     if ('made' in p) {
       const g = p.made();
-      b.add(g, at(...p.at, ...(p.turn ?? [0, 0, 0])), g.hasAttribute('color') ? null : linear(p.colour));
+      b.add(g, at(...p.at, ...(p.turn ?? [0, 0, 0])), g.hasAttribute('color') ? null : linear(p.colour), { glow: p.glow ?? 0, ...(p.skin ? { skin: p.skin } : {}) });
       continue;
     }
     const g =
@@ -75,6 +78,8 @@ export function blueprintGeometry(parts: Blueprint, town: Town | null = null): B
     b.add(g, at(...p.at, ...(p.turn ?? [0, 0, 0])), linear(p.colour), {
       ...(p.top === undefined ? {} : { top: linear(p.top) }),
       glow: p.glow ?? 0,
+      skin: p.glow ? 'plain' : (p.skin ?? 'plain'),
+      ...('ball' in p ? { round: Math.max(p.ball[0], p.ball[2]) } : 'drum' in p && p.drum.sides > 5 ? { round: Math.max(p.drum.top, p.drum.bottom) } : {}),
     });
   }
   return b.build(true);

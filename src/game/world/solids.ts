@@ -8,6 +8,7 @@ import type { TreeKind } from '../scene/foliage';
 import type { KIT_KINDS } from '../scene/kit';
 import type { TownPiece } from '../scene/town';
 import type { Blueprint, Part } from './blueprint';
+import { APRONS, apronSolid, type Aproned } from './grounds';
 import { MARKET } from './structures';
 
 const box = (x: number, y: number, z: number, w: number, h: number, d: number, turn?: [number, number, number]): Part => ({
@@ -73,6 +74,9 @@ export const KIT_SOLIDS: Record<(typeof KIT_KINDS)[number], Blueprint | null> = 
   ramp: null,
   gantry: [pole(-5.8, 0, 0.22, -3, 6.4), pole(5.8, 0, 0.22, -3, 6.4), box(0, 6.1, 0, 12, 0.4, 0.4)],
 };
+
+// And the floors some of them bring along.
+for (const kind of Object.keys(APRONS) as Aproned[]) KIT_SOLIDS[kind] = [...KIT_SOLIDS[kind]!, apronSolid(kind)];
 
 /** One of Md's boards by the road (scene/boards.ts): two posts and the panel. */
 export const BOARD_SOLIDS: Blueprint = [

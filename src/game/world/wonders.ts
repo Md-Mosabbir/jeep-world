@@ -47,7 +47,7 @@ export const podVillage: Blueprint = [...pod(-8, -5, 4.6, 0.7), ...pod(8.5, -4, 
 export const gateGarden: Blueprint = [
   ...[-1, 1].flatMap(s => [
     post(s * 4.4, 0, 8.6, 0.55, 0.46, 0xd8402c, 12, 0, { turn: [0, 0, s * 0.035] }),
-    post(s * 4.45, 0, 0.7, 0.85, 0.72, 0x3a3238, 12),
+    post(s * 4.45, 0, 0.7, 0.85, 0.72, 0x3a3238, 12, 0, { skin: 'rock' }),
     block(s * 4.2, 6.9, 0, 0.5, 0.9, 1.1, 0xb8321f, { solid: false }),
   ]),
   block(0, 6.9, 0, 10.6, 0.62, 0.62, 0xd8402c),
@@ -74,12 +74,12 @@ export const voidSpires: Blueprint = [
     const w = 5.4 - f * 0.9;
     const y = f * 5;
     return [
-      block(0, y + 2.4 - (f ? 0 : 0.75), 0, w, 4.8 + (f ? 0 : 1.5), w, f % 2 ? 0xc4a6c6 : 0xb48ab6),
+      block(0, y + 2.4 - (f ? 0 : 0.75), 0, w, 4.8 + (f ? 0 : 1.5), w, f % 2 ? 0xc4a6c6 : 0xb48ab6, { skin: 'stone' }),
       block(0, y + 4.95, 0, w + 1.2, 0.55, w + 1.2, 0xd9c2da),
       ...[0, 1, 2, 3].map(k => block(Math.sin((k * Math.PI) / 2) * (w / 2), y + 2.6, Math.cos((k * Math.PI) / 2) * (w / 2), 0.9, 1.8, 0.9, 0xffeed0, { glow: 0.9, solid: false })),
     ];
   }),
-  { at: [0, 17, 0], turn: [0, Math.PI / 4, 0], colour: 0x7d5a94, drum: { bottom: 3.4, top: 0.1, height: 4, sides: 4 } },
+  { at: [0, 17, 0], turn: [0, Math.PI / 4, 0], colour: 0x7d5a94, skin: 'tiles', drum: { bottom: 3.4, top: 0.1, height: 4, sides: 4 } },
 ];
 
 /** A broken frame of black glass with something still burning in it. Jump through. */
@@ -96,11 +96,11 @@ export const emberGate: Blueprint = [
 
 /** A hall without walls, red columns under a green roof, up among the clouds. */
 export const skyGate: Blueprint = [
-  post(0, 0, 0.9, 11.5, 10.2, 0xfff0cc, 24, 0, { top: 0xfff8e6 }),
-  ...[-6.4, -3.6, 3.6, 6.4].flatMap(x => [-4, 4].flatMap(z => [post(x, z, 6.4, 0.55, 0.48, 0xc23c30, 12, 0.9), post(x, z, 0.4, 0.8, 0.8, 0xe8b84a, 12, 0.9, { solid: false }), post(x, z, 0.35, 0.75, 0.75, 0xe8b84a, 12, 6.9, { solid: false })])),
+  post(0, 0, 0.9, 11.5, 10.2, 0xfff0cc, 24, 0, { top: 0xfff8e6, skin: 'marble' }),
+  ...[-6.4, -3.6, 3.6, 6.4].flatMap(x => [-4, 4].flatMap(z => [post(x, z, 6.4, 0.55, 0.48, 0xc23c30, 12, 0.9, { skin: 'planks' }), post(x, z, 0.4, 0.8, 0.8, 0xe8b84a, 12, 0.9, { solid: false }), post(x, z, 0.35, 0.75, 0.75, 0xe8b84a, 12, 6.9, { solid: false })])),
   block(0, 7.6, 0, 15.6, 0.7, 10.4, 0xe8b84a),
-  { at: [0, 8.85, 0], turn: [0, Math.PI / 4, 0], colour: 0x2f7d70, drum: { bottom: 12.6, top: 6.6, height: 1.8, sides: 4 } },
-  { at: [0, 10.9, 0], turn: [0, Math.PI / 4, 0], colour: 0x3a9484, drum: { bottom: 7, top: 1.4, height: 2.6, sides: 4 } },
+  { at: [0, 8.85, 0], turn: [0, Math.PI / 4, 0], colour: 0x2f7d70, skin: 'tiles', drum: { bottom: 12.6, top: 6.6, height: 1.8, sides: 4 } },
+  { at: [0, 10.9, 0], turn: [0, Math.PI / 4, 0], colour: 0x3a9484, skin: 'tiles', drum: { bottom: 7, top: 1.4, height: 2.6, sides: 4 } },
   ball(0, 12.9, 0, 0.9, 0xffc93c, { glow: 0.5, solid: false }),
   ...round(9, 14.5, 0, (x, z, _a, i) => [ball(x, 0.5, z, 2 + (i % 3) * 0.5, 0xfffaf0, { squash: 0.6, glow: 0.1, solid: false }), ball(x * 1.12, 0.3, z * 1.12, 1.3, 0xffeedd, { squash: 0.6, glow: 0.1, solid: false })]),
 ];

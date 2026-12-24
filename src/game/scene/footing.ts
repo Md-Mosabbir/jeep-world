@@ -4,6 +4,7 @@
  * set them so that no side hangs in the air.
  */
 import type { KitKind, Placement } from './kit';
+import { APRONS } from '../world/grounds';
 import type { World } from './terrain';
 
 /** For each kind: how far it reaches from its middle, and the most the ground under it may rise and fall (m). */
@@ -69,7 +70,9 @@ export function settle(world: World, p: Placement, size: number): Placement | nu
   const reach = foot[0] * p.scale;
   const fits = (x: number, z: number) => {
     const { drop, rise } = unevenness(world, x, z, reach);
-    return drop + rise <= foot[1] * p.scale ? { ...p, x, z, sink: p.sink + drop / p.scale } : null;
+    if (drop + rise > foot[1] * p.scale) return null;
+    // What brings its own floor lies on the highest ground under it, and the floor reaches down to the rest.
+    return { ...p, x, z, sink: p.kind in APRONS ? -rise / p.scale : p.sink + drop / p.scale };
   };
   const here = fits(p.x, p.z);
   if (here) return here;

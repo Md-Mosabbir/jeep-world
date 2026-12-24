@@ -30,7 +30,7 @@ const leaf = (x: number, y: number, w: number, h: number, z: number): Part[] => 
   const [l, r, b, t] = [x - w / 2, x + w / 2, y - h / 2, y + h / 2];
   const face = z + Math.sign(z) * 0.06;
   return [
-    block(x, y, z, w, h, 0.12, BARN_DEEP, seen),
+    block(x, y, z, w, h, 0.12, BARN_DEEP, { ...seen, skin: 'planks' }),
     beam([l, b], [r, b], face, 0.18, CREAM), beam([l, t], [r, t], face, 0.18, CREAM),
     beam([l, b], [l, t], face, 0.18, CREAM), beam([r, b], [r, t], face, 0.18, CREAM),
     beam([l, b], [r, t], face, 0.15, CREAM, 0.13), beam([l, t], [r, b], face, 0.15, CREAM, 0.12),
@@ -48,10 +48,10 @@ function barnBody() {
 }
 
 /** One slope of the roof, a slab from (x0, y0) up to (x1, y1). */
-const slope = (x0: number, y0: number, x1: number, y1: number): Part[] => [1, -1].map(s => beam([s * x0, y0], [s * x1, y1], 0, 0.26, SLATE, long * 2 + 1.1));
+const slope = (x0: number, y0: number, x1: number, y1: number): Part[] => [1, -1].map(s => beam([s * x0, y0], [s * x1, y1], 0, 0.26, SLATE, long * 2 + 1.1)).map(p => ({ ...p, skin: 'tiles' as const }));
 
 export const barn: Blueprint = [
-  { at: [0, 0, 0], colour: BARN_RED, made: barnBody, solid: false },
+  { at: [0, 0, 0], colour: BARN_RED, skin: 'planks', made: barnBody, solid: false },
   ...slope(half + 0.45, eave - 0.42, kx - 0.06, ky + 0.16),
   ...slope(kx + 0.1, ky + 0.08, -0.06, ridge + 0.17),
   // Cream boards up the corners and along the gables.
@@ -86,9 +86,9 @@ const hoops = (radius: number, from: number, to: number, n: number, colour: numb
 
 export const silo: Blueprint = [
   post(0, 0, 0.5, 2.05, 2, 0xb3a898, 14, 0, seen),
-  post(0, 0, 9.4, 1.75, 1.75, CREAM, 14),
+  post(0, 0, 9.4, 1.75, 1.75, CREAM, 14, 0, { skin: 'stone' }),
   ...hoops(1.83, 1.4, 8.9, 5, TIN),
-  { at: [0, 9.4, 0], colour: BARN_RED, ball: [1.88, 1.35, 1.88], fine: true },
+  { at: [0, 9.4, 0], colour: BARN_RED, skin: 'tin', ball: [1.88, 1.35, 1.88], fine: true },
   { at: [0, 10.8, 0], colour: CREAM, solid: false, ball: [0.26, 0.26, 0.26] },
   // The chute down its side.
   block(0, 4.6, 1.78, 0.75, 9, 0.5, BARN_RED, seen),
@@ -96,9 +96,9 @@ export const silo: Blueprint = [
 
 export const grainBin: Blueprint = [
   post(0, 0, 0.35, 2.6, 2.5, 0xb3a898, 14, 0, seen),
-  post(0, 0, 3.7, 2.2, 2.2, TIN, 14),
+  post(0, 0, 3.7, 2.2, 2.2, TIN, 14, 0, { skin: 'tin' }),
   ...hoops(2.27, 1.1, 3.4, 3, 0x93aabd),
-  post(0, 0, 1.35, 2.5, 0.4, SLATE, 14, 3.7),
+  post(0, 0, 1.35, 2.5, 0.4, SLATE, 14, 3.7, { skin: 'tin' }),
   post(0, 0, 0.35, 0.45, 0.38, CREAM, 14, 5, seen),
   block(0, 1.3, 2.2, 1, 1.9, 0.2, SLATE, seen),
 ];

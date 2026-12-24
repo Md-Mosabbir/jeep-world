@@ -1,8 +1,43 @@
 # Jeep World
 
-An endless jeep driving game in the browser: hills, lakes, a winding road, jumps, weather, seasons and a day cycle. Next.js for the app, Three.js on WebGPU for the world, with WebGL 2 as the fallback.
+An endless jeep driving game in the browser. Drive, drift, fly and flip through thirteen strange lands, alone or with friends.
 
-Copied from the jeep scene of [Frameslice](https://github.com/Md-Mosabbir/frameslice), without its dashboard and benchmark. The Frameslice scheduler runs the per-frame work, from npm: [`@frameslice/kit`](https://www.npmjs.com/package/@frameslice/kit).
+**[Play it now](https://jeep-world.vercel.app)** · **[Watch the trailer](https://youtu.be/8dKHyYN1xUY)**
+
+<a href="https://youtu.be/8dKHyYN1xUY"><img src="docs/images/trailer.webp" alt="Watch the Jeep World trailer on YouTube" width="100%"></a>
+
+## How it looks
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/village.jpg" alt="A village on its cobbled square"><br><sub>Village</sub></td>
+    <td width="50%"><img src="docs/images/farm.jpg" alt="A farm with a barn, a windmill, silos and hay bales"><br><sub>Farm</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/desert-village.jpg" alt="A desert town on a mosaic of tiles"><br><sub>Desert town</sub></td>
+    <td width="50%"><img src="docs/images/snow-village.jpg" alt="A snow village on swept stone"><br><sub>Snow village</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/garden.jpg" alt="A red gate over a garden of raked gravel"><br><sub>Gate garden</sub></td>
+    <td width="50%"><img src="docs/images/stunt-park.jpg" alt="Ramps on a pad with a red and white kerb"><br><sub>Stunt park</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/ember-gate.jpg" alt="A purple portal on basalt columns"><br><sub>Ember gate</sub></td>
+    <td width="50%"><img src="docs/images/sky-gate.jpg" alt="A pavilion among clouds"><br><sub>Sky gate</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/hollow-lake.jpg" alt="A glowing pink lake in pale hills"><br><sub>The Hollow's lake</sub></td>
+    <td width="50%"><img src="docs/images/lava-lake.jpg" alt="A lake of lava in red land"><br><sub>Ember lava</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/glowwood-lake.jpg" alt="A teal lake among purple grass and giant mushrooms"><br><sub>Glowwood lake</sub></td>
+    <td width="50%"><img src="docs/images/glow-temple.jpg" alt="A temple on dark slabs with light in the joints"><br><sub>Glowing temple</sub></td>
+  </tr>
+</table>
+
+Everything runs in the browser: Next.js for the app, Three.js on WebGPU for the world, with WebGL 2 as the fallback, and Rapier for the physics.
+
+It began as the jeep scene of [Frameslice](https://github.com/Md-Mosabbir/frameslice). The Frameslice scheduler runs the per-frame work, from npm: [`@frameslice/kit`](https://www.npmjs.com/package/@frameslice/kit).
 
 ## Run it
 
@@ -45,7 +80,9 @@ Touch screens get a stick to drive with, buttons for boost, drift, jump, dance a
 - **Explosives.** TNT crates, fuel barrels, jump mines and boxes of fireworks stand along the road and in the villages. Touch one or land on it: it goes off, sets off its neighbours and throws the jeep. A big blast slows time for a moment (not in races). They come back once you are away.
 - **Weather by place.** Rain wets the jeep and leaves puddles. In the snowfield it falls as snow, and the desert stays dry.
 - **Wind and leaves.** Gusts carry fallen leaves, and so do the jeep and blasts.
-- **Villages.** They stand on raised, cobbled squares. Each is laid out from its place in the world, so no two are alike.
+- **Places with ground of their own.** Every kind of place stands on its own floor: cobbles, a mosaic, raked gravel, basalt columns, a frozen pond, a trodden farmyard. Those near the road have a path to it.
+- **Villages.** Each is laid out from its place in the world, so no two are alike.
+- **Lakes.** Their colour belongs to the land: teal and glowing in the Glowwood, pink in the Hollow, green in Jade, and lava in the Ember Thicket.
 
 ## Friends and races
 
