@@ -3,7 +3,7 @@ import { TornadoGrip, type GripEvent } from '../../src/game/effects/tornado-grip
 import { loadRapier } from '../../src/game/physics/rapier';
 import { Vehicle, type DriveInput } from '../../src/game/vehicle';
 import { World } from '../../src/game/scene/terrain';
-import { GRAB, LIFE, PULL, WARNING, momentOf, nearestTornado, strengthAt, trackOf, windAt, type Moment } from '../../src/game/world/tornado';
+import { DOOM, LIFE, PULL, WARNING, momentOf, nearestTornado, strengthAt, trackOf, windAt, type Moment } from '../../src/game/world/tornado';
 
 const world = new World(1337);
 const idle: DriveInput = { throttle: 0, steer: 0 };
@@ -47,7 +47,7 @@ describe('the path of the tornado', () => {
 
 describe('its wind', () => {
   it('pulls in and round, harder in the sky, and boost holds against it', () => {
-    const at = GRAB + 12;
+    const at = DOOM + 12;
     const w = windAt(still(0, 0), at, 0, ground);
     expect(w.ax).toBeLessThan(0);
     expect(w.az).toBeLessThan(0);
@@ -56,33 +56,46 @@ describe('its wind', () => {
     expect(windAt(still(0, 0), PULL + 1, 0, ground).near).toBe(0);
   });
 
-  const meet = (input: Partial<DriveInput>, off: number, seconds = 14) => {
+  const meet = (input: Partial<DriveInput>, off: number, seconds = 20, z = 300) => {
     const v = new Vehicle(world);
-    v.placeOnRoad(300);
+    v.placeOnRoad(z);
     const heard: GripEvent[] = [];
     const grip = new TornadoGrip(v.physics, v, world, e => heard.push(e), () => 0.5);
     for (let i = 0; i < 40; i++) v.update(1 / 60, idle);
     const from = [v.x, v.z];
     const m = still(v.x - v.forwardX * off, v.z - v.forwardZ * off);
     let top = 0;
+    let quickest = 0;
+    let down: [number, number] | null = null;
     for (let i = 0; i < seconds * 60; i++) {
       grip.follow(m);
       v.update(1 / 60, { ...idle, ...input });
       top = Math.max(top, v.y - world.height(v.x, v.z));
+      quickest = Math.max(quickest, Math.hypot(...v.motion));
+      if (!down && !grip.flung && heard.includes('thrown')) down = [v.x, v.z];
     }
-    return { v, heard, top, far: Math.hypot(v.x - from[0]!, v.z - from[1]!) };
+    return { v, heard, top, quickest, down, far: Math.hypot(v.x - from[0]!, v.z - from[1]!) };
   };
 
-  it('takes a jeep that sits in it up high and throws it far, onto the road', () => {
-    const { v, heard, top, far } = meet({}, 10, 10);
+  it.each([300, 1500, 2600])('takes a jeep up over its top and throws it hundreds of metres, onto the road (%i m)', z => {
+    const { v, heard, top, quickest, down, far } = meet({}, 10, 20, z);
     expect(heard).toEqual(['taken', 'thrown']);
-    expect(top).toBeGreaterThan(18);
-    expect(far).toBeGreaterThan(45);
-    expect(Math.abs(v.x - world.roadX(v.z))).toBeLessThan(25);
+    expect(top).toBeGreaterThan(50);
+    expect(far).toBeGreaterThan(200);
+    expect(quickest).toBeLessThan(95);
+    // Where it comes down; with nobody at the wheel it then rolls on.
+    expect(Math.abs(down![0] - world.roadX(down![1]))).toBeLessThan(30);
+    expect(Math.hypot(v.x - down![0], v.z - down![1])).toBeLessThan(140);
+    expect(v.y - world.height(v.x, v.z)).toBeLessThan(3);
   });
 
-  it('lets a boosting jeep drive away', () => {
-    const { heard, far } = meet({ throttle: 1, boost: true }, GRAB + 8, 5);
+  it('takes one that stands on its brakes or boosts away, once it is over the line', () => {
+    expect(meet({ brake: true }, DOOM - 6, 10).heard).toContain('taken');
+    expect(meet({ throttle: 1, boost: true }, DOOM - 6, 10).heard).toContain('taken');
+  });
+
+  it('lets a boosting jeep drive away from further off', () => {
+    const { heard, far } = meet({ throttle: 1, boost: true }, DOOM + 14, 5);
     expect(heard).toEqual([]);
     expect(far).toBeGreaterThan(60);
   });

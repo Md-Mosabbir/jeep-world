@@ -18,8 +18,9 @@ import { hash2 } from '../scene/hash';
 import { linear } from '../scene/palette';
 import type { PhysicsWorld } from '../physics/physics-world';
 import { BIOMES, type Biome } from '../world/biomes';
-import { GRAB, HEIGHT, LIFE, NOTICED, PACE, PULL, leanShare, momentOf, nearestTornado, radiusAt, type Moment, type Track } from '../world/tornado';
+import { DOOM, GRAB, HEIGHT, LIFE, NOTICED, PACE, PULL, leanShare, momentOf, nearestTornado, radiusAt, type Moment, type Track } from '../world/tornado';
 import { TornadoGrip, type Flyer, type GripEvent } from './tornado-grip';
+import { TornadoBolts } from './tornado-bolts';
 import { TornadoSmoke, bend, type Whirl } from './tornado-smoke';
 import { LOOT } from './tornado-shapes';
 
@@ -28,7 +29,7 @@ const STREAKS: Record<Biome, number> = {
   meadow: 0xff544d, glowwood: 0x35ffc4, badlands: 0xff7a2e, desert: 0xffb03a, snow: 0x7fd4ff, blossom: 0xff6fb5, jade: 0x3dffa0,
   hollow: 0xb06bff, ember: 0xff3d22, cinder: 0xff6a1f, cloudsea: 0xffd45c, hayfield: 0xffc22e, hushwood: 0xcfd8ff,
 };
-const GLOW = 1.75;
+const GLOW = 2.1;
 const STROKES = 30;
 /** The storm sky is full this near (m), and gone this far. */
 const SKY = [130, 520] as const;
@@ -48,6 +49,8 @@ export interface TornadoView {
   /** 0..1: how hard it pulls. */
   near: number;
   growing: boolean;
+  /** Too late: neither brakes nor boost help. */
+  doomed: boolean;
 }
 
 const _m = new Matrix4();
@@ -87,6 +90,7 @@ export class Tornado {
   readonly flash = uniform(0).setGroup(renderGroup);
   private readonly funnel: Mesh;
   private readonly smoke: TornadoSmoke;
+  readonly bolts: TornadoBolts;
   private readonly strokes: InstancedMesh;
   private readonly loot: InstancedMesh[];
 
@@ -107,13 +111,14 @@ export class Tornado {
     const whirl = { time: this.time, shown: this.shown, lean: this.lean, streak: this.streak, flash: this.flash, perlin, fogColor, fogFactor } as unknown as Whirl;
     this.funnel = this.makeFunnel(whirl, perlin, fogColor, fogFactor);
     this.smoke = new TornadoSmoke(whirl, plenty < 1);
+    this.bolts = new TornadoBolts(whirl, plenty < 1);
     const line = new MeshBasicNodeMaterial();
     line.fog = false;
     line.colorNode = this.streak.mul(this.heat) as unknown as Node<'vec3'>;
-    this.strokes = this.many(new BoxGeometry(0.55, 0.1, 1), line, STROKES);
+    this.strokes = this.many(new BoxGeometry(0.8, 0.1, 1), line, STROKES);
     const material = defaultMaterial(shading, { colorNode: attribute('color', 'vec3') as unknown as Node<'vec3'>, lightBounce: false });
     this.loot = LOOT.map(({ count, shape }) => this.many(shape(), material, Math.max(1, Math.round(count * plenty))));
-    this.meshes = [...this.smoke.meshes, this.funnel, this.strokes, ...this.loot];
+    this.meshes = [...this.smoke.meshes, ...this.bolts.meshes, this.funnel, this.strokes, ...this.loot];
     for (const m of this.meshes) {
       m.frustumCulled = false;
       m.visible = false;
@@ -178,7 +183,7 @@ export class Tornado {
     const m = this.moment;
     if (!m || this.strength < 0.02) return null;
     const { x, z, travelHeading } = this.jeep;
-    return { metres: Math.max(0, this.distance - GRAB), bearing: travelHeading - Math.atan2(m.x - x, m.z - z), near: this.grip.near, growing: m.strength < 0.9 && this.strength < 0.9 };
+    return { metres: Math.max(0, this.distance - DOOM), bearing: travelHeading - Math.atan2(m.x - x, m.z - z), near: this.grip.near, doomed: this.grip.held || (this.distance < DOOM && this.grip.near > 0), growing: m.strength < 0.9 && this.strength < 0.9 };
   }
 
   /** Where it is to the right (1) or left (-1), for the ear. */
@@ -220,7 +225,7 @@ export class Tornado {
     this.storm = this.moment ? this.strength * (1 - Math.min(1, Math.max(0, (far - full) / (none - full)))) : 0;
     if (this.moment && this.track !== this.told && this.strength > 0.05) {
       this.told = this.track;
-      if (driving) this.say('Tornado coming. Boost to get away');
+      if (driving) this.say('Tornado coming. Stay out of its ring');
     }
     for (const mesh of this.meshes) mesh.visible = !!this.moment;
     if (this.moment) this.draw(this.moment, dt);
@@ -246,10 +251,11 @@ export class Tornado {
     }
     this.streak.value.lerp(_c, Math.min(1, dt * 0.8 + (strength < 0.05 ? 1 : 0)));
     // It burns up as you come to it, so the last metres are read off the ground.
-    const close = Math.max(0, 1 - Math.max(0, this.distance - GRAB) / (PULL - GRAB));
+    const close = Math.max(0, 1 - Math.max(0, this.distance - DOOM) / (PULL - DOOM));
     this.heat.value = 1.1 + 2.4 * close * close;
     this.placeLoot(m, ground);
     this.smoke.place(m, ground - 1.5, this.jeep, (x, z) => land.height(x, z));
+    this.bolts.step(dt, m, ground - 1.5, (x, z) => land.height(x, z));
     this.placeStrokes(m);
   }
 
@@ -289,9 +295,10 @@ export class Tornado {
   private placeStrokes(m: Moment): void {
     const { strokes, land } = this;
     // Only drawn where you could read them.
-    strokes.visible = this.distance < 260;
+    strokes.visible = this.distance < 320;
     if (!strokes.visible) return;
-    const r = GRAB + 1.2;
+    // The line nobody comes back over.
+    const r = DOOM;
     const long = ((2 * Math.PI * r) / STROKES) * 0.62;
     const grown = strengthOf(this.strength);
     for (let i = 0; i < STROKES; i++) {

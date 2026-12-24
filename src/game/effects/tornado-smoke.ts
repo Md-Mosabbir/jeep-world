@@ -174,6 +174,7 @@ export class TornadoSmoke {
       e.greaterThan(mix(0.1, 0.82, this.w.shown)).discard();
       const c = this.dust.mul(tone).toVar();
       c.assign(mix(c.mul(mix(1, 0.68, mid)), this.dust.mul(tone).mul(0.42), dark));
+      c.addAssign(this.w.streak.mul(v).mul(0.22));
       return vec4(mix(c, this.w.fogColor, this.w.fogFactor.mul(0.8)), 1);
     })() as unknown as V4;
     return new Mesh(g, m);
@@ -225,7 +226,9 @@ export class TornadoSmoke {
       // It does not hang down cliffs or climb walls.
       const steep = smoothstep(9, 20, land.abs());
       n.sub(s.pow(1.5).mul(0.32)).sub(0.44).sub(steep).sub(this.w.shown.oneMinus()).lessThan(0).discard();
-      return vec4(mix(this.dust.mul(1.05), this.w.fogColor, this.w.fogFactor.mul(0.8)), 1);
+      // The light of the funnel lies on it.
+      const c = this.dust.mul(1.05).add(this.w.streak.mul(s.oneMinus().pow(2)).mul(0.5));
+      return vec4(mix(c, this.w.fogColor, this.w.fogFactor.mul(0.8)), 1);
     })() as unknown as V4;
     return new Mesh(g, m);
   }
@@ -271,7 +274,7 @@ export class TornadoSmoke {
       const near = smoothstep(260, 160, positionWorld.sub(cameraPosition).length());
       c.assign(mix(c, col(0x8d78c9), smoothstep(0.03, 0.022, rim).mul(smoothstep(0.3, 0.5, s)).mul(near)));
       // The funnel lights the streaks round it, and lightning the sheets from inside.
-      c.addAssign(streak.mul(smoothstep(58, 16, r)).mul(glow).mul(0.3));
+      c.addAssign(streak.mul(smoothstep(58, 16, r)).mul(glow).mul(0.75));
       c.addAssign(vec3(0.24, 0.2, 0.52).mul(flash).mul(mid.mul(0.75).add(low.mul(0.25))));
       return vec4(mix(c, this.w.fogColor, this.w.fogFactor.mul(0.75)), 1);
     })() as unknown as V4;

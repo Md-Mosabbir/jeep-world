@@ -22,7 +22,7 @@ export function TornadoArrow({ read }: { read: () => TornadoView | null }) {
     el.style.setProperty('--side', String(Math.max(-1, Math.min(1, turn / 0.8))));
     arrow.current.style.transform = `rotate(${turn}rad)`;
     el.dataset.danger = String(v.near > 0.05 || v.metres < 60);
-    const text = v.near > 0.05 ? 'Boost' : `${Math.round(v.metres / 5) * 5} m`;
+    const text = v.doomed ? 'No escape' : v.near > 0.05 ? 'Boost' : `${Math.round(v.metres / 5) * 5} m`;
     if (metres.current.textContent !== text) metres.current.textContent = text;
   });
 

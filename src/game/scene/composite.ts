@@ -40,10 +40,12 @@ export function createComposite(inputs: CompositeInputs) {
   );
   /** 0 = fresh, 1 = the minimap job has been starved a long time. */
   const mapStale = uniform(0).setGroup(renderGroup);
+  /** How much of the glow is laid over the picture. A storm glows more. */
+  const glow = uniform(0.22).setGroup(renderGroup);
   const u = screenUV;
 
   let c = texture(inputs.scene, u).rgb;
-  c = c.add(texture(inputs.bloom, u).rgb.mul(0.22));
+  c = c.add(texture(inputs.bloom, u).rgb.mul(glow));
   // Warm grade: a touch of gold in the mid-tones.
   const l = luminance(c);
   c = mix(c, c.mul(vec3(1.05, 1.0, 0.92)), smoothstep(0.05, 0.6, l).mul(0.25));
@@ -80,6 +82,7 @@ export function createComposite(inputs: CompositeInputs) {
   return {
     quad,
     mapStale,
+    glow,
     mapRect,
     /** Places the minimap in the top-right corner for a canvas of w × h CSS px. */
     resize(w: number, h: number) {

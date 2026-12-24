@@ -22,9 +22,13 @@ const SHARE = 0.55;
 /** Seen, heard and pointed at from this near (m). */
 export const NOTICED = 700;
 
-/** From here the wind pulls; from here the funnel takes the jeep (m from its middle). */
-export const PULL = 62;
-export const GRAB = 21;
+/**
+ * How near is too near (m from its middle). Inside PULL the wind drags at the jeep, and boost still
+ * beats it. Inside DOOM nothing does, no brake and no boost. At GRAB the funnel has it.
+ */
+export const PULL = 130;
+export const DOOM = 54;
+export const GRAB = 23;
 /** The jeep is taken only this near the ground, or anywhere up to the funnel's top when it flies in. */
 const TOP = HEIGHT * 0.85;
 
@@ -119,26 +123,28 @@ export interface Pulled {
   boosting: boolean;
 }
 
-/** The wind at a place: a pull inwards, a push round (the way it turns) and up (m/s²), and whether the funnel has it. */
-export function windAt(m: Moment, x: number, z: number, { up, airborne, boosting }: Pulled): { ax: number; ay: number; az: number; near: number; taken: boolean } {
+/** The wind at a place: a pull inwards, a push round (the way it turns) and up (m/s²), and whether the funnel has it.
+ * `doom`: 0 at the line nobody comes back over, 1 at the funnel. */
+export function windAt(m: Moment, x: number, z: number, { up, airborne, boosting }: Pulled): { ax: number; ay: number; az: number; near: number; doom: number; taken: boolean } {
   const share = leanShare(up);
   const dx = m.x + m.leanX * share - x;
   const dz = m.z + m.leanZ * share - z;
   const far = Math.hypot(dx, dz);
   // The growing one only warns.
   const force = clamp01((m.strength - 0.6) / 0.4);
-  const near = clamp01((PULL - far) / (PULL - GRAB)) * force;
-  if (near === 0 || up > HEIGHT * 1.2) return { ax: 0, ay: 0, az: 0, near: 0, taken: false };
+  const near = clamp01((PULL - far) / (PULL - DOOM)) * force;
+  if (near === 0 || up > HEIGHT * 1.2) return { ax: 0, ay: 0, az: 0, near: 0, doom: 0, taken: false };
   // Worst in the sky, where no wheel holds on; boosting on the ground beats it.
-  const k = near * near * (airborne ? 1.7 : 1) * (boosting ? 0.4 : 1);
+  const k = near * near * (airborne ? 1.7 : 1) * (boosting ? 0.45 : 1);
   const [ix, iz] = far > 0.1 ? [dx / far, dz / far] : [0, 0];
-  const inwards = 13 * k;
+  const inwards = 15 * k;
   const round = 9 * k;
   return {
     ax: ix * inwards - iz * round,
-    ay: airborne ? 9 * near : 3 * near * near,
+    ay: airborne ? 7 * near : 3 * near * near,
     az: iz * inwards + ix * round,
     near,
+    doom: force > 0.5 ? clamp01((DOOM - far) / (DOOM - GRAB)) : 0,
     taken: far < GRAB && up < TOP && force > 0.5,
   };
 }

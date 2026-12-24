@@ -328,6 +328,8 @@ interface Strike {
   arc: Mesh;
   explosion: Mesh;
   centre: { value: Vector3 };
+  /** Times his width: a tall one is thicker, too. */
+  wide: { value: number };
 }
 
 export class Lightnings {
@@ -400,6 +402,7 @@ export class Lightnings {
     for (let s = 0; s < 3; s++) {
       const start = uniform(-100);
       const centre = uniform(new Vector3());
+      const wide = uniform(1);
       const local = this.clock.sub(start);
 
       // Anticipation: sparks rise for his five seconds and shrink away in the second half.
@@ -468,6 +471,7 @@ export class Lightnings {
           ratio.mul(10).min(1),
           progress.oneMinus(),
           step(0, arcT),
+          wide,
         );
         const side = floor(
           vertexIndex.toFloat().mul(3).sub(2).div(3).mod(2),
@@ -531,6 +535,7 @@ export class Lightnings {
         arc,
         explosion,
         centre,
+        wide,
       });
     }
   }
@@ -556,6 +561,8 @@ export class Lightnings {
     fx: number,
     fz: number,
     speed = 0,
+    /** How many times his height: under the tornado they come from its cloud. */
+    tall = 1,
   ): void {
     this.clock.value += dt;
     const t = this.clock.value;
@@ -601,6 +608,8 @@ export class Lightnings {
       m.rotation.y = yaw;
       m.visible = true;
     }
+    free.arc.scale.set(Math.sqrt(tall), tall, Math.sqrt(tall));
+    free.wide.value = Math.sqrt(tall);
     this.strikes++;
   }
 

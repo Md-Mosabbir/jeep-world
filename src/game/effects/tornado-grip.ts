@@ -1,6 +1,7 @@
 /**
- * What the tornado does to the jeep: it drags it in, carries it round and up
- * the funnel, and throws it far away. Nothing breaks. The ride round before
+ * What the tornado does to the jeep: it drags it in, and past a line round it
+ * neither brakes nor boost help. It carries it round and up to the top of the
+ * funnel and throws it hundreds of metres. Nothing breaks. The ride round before
  * the throw is after Too Close (MIT-0, src/car/drive.ts, liftSeconds).
  *
  * It comes down on the road, a long way on or a long way back, so a throw is
@@ -8,19 +9,26 @@
  */
 import { GRAVITY, type PhysicsWorld } from '../physics/physics-world';
 import type { V3 } from '../physics/math';
-import { leanShare, windAt, type Moment } from '../world/tornado';
+import { HEIGHT, leanShare, radiusAt, windAt, type Moment } from '../world/tornado';
 
-/** Seconds it carries the jeep, and how long it then leaves it alone. */
-const RIDE = 2.6;
-const MERCY = 9;
-/** Boosting this long breaks out of it. */
-const BREAK_OUT = 0.9;
-const CLIMB = 11;
-const ROUND = 23;
-const CORE = 11;
+/** Seconds it carries the jeep at the most, and how long it then leaves it alone. */
+const RIDE = 7;
+const MERCY = 11;
+/** Up the funnel (m/s), and round it: from the first speed to the last, but never so quick that you can't look. */
+const CLIMB = 9.5;
+const ROUND = [24, 46] as const;
+const WHIRL = 2.7;
+/** It lets go this far up the funnel. */
+const TOP = HEIGHT * 0.88;
 /** How far it throws (m), and how fast upwards. */
-const THROW = [70, 105] as const;
-const KICK = 13;
+const THROW = [260, 390] as const;
+const KICK = 25;
+/** The fastest it hits the ground (m/s). */
+const SOFT = 16;
+/** From this low the air catches it (m), and slows it to this (m/s). It hangs there this much longer (s). */
+const CUSHION = 22;
+const RUN = 30;
+const HANGS = 0.8;
 
 export interface Flyer {
   readonly x: number;
@@ -38,7 +46,7 @@ export interface GripLand {
   height(x: number, z: number): number;
   roadX(z: number): number;
 }
-export type GripEvent = 'taken' | 'thrown' | 'escaped';
+export type GripEvent = 'taken' | 'thrown';
 
 export class TornadoGrip {
   /** Off while the autopilot drives, and before a race starts. */
@@ -46,8 +54,11 @@ export class TornadoGrip {
   /** 0..1: how hard it pulls right now. */
   near = 0;
   held = false;
+  /** Thrown, and not down yet. */
+  flung = false;
+  /** The way it tumbles then. */
+  private tumble: readonly [number, number] = [1, 0];
   private ride = 0;
-  private fight = 0;
   private mercy = 0;
   private moment: Moment | null = null;
   private readonly stop: () => void;
@@ -69,8 +80,10 @@ export class TornadoGrip {
 
   private step(dt: number): void {
     const { jeep, moment: m } = this;
+    if (this.flung) this.fall(dt);
     this.mercy = Math.max(0, this.mercy - dt);
     this.near = 0;
+    if (this.flung && (!jeep.airborne || this.mercy === 0)) this.flung = false;
     if (!m || !this.on || m.strength < 0.3) {
       this.held = false;
       return;
@@ -82,53 +95,85 @@ export class TornadoGrip {
     this.near = wind.near;
     if (wind.taken) {
       this.held = true;
-      this.ride = this.fight = 0;
+      this.ride = 0;
       this.tell('taken');
-    } else if (wind.near > 0) {
+    } else if (wind.doom > 0) this.drag(m, wind.doom, dt);
+    else if (wind.near > 0) {
       // In the sky it tips the jeep over, too.
       const tip = jeep.airborne ? wind.near * 2.2 * dt : 0;
       jeep.shove([wind.ax * dt, wind.ay * dt, wind.az * dt], [tip * jeep.forwardX, -wind.near * dt, tip * jeep.forwardZ]);
     }
   }
 
+  /** Thrown: it tumbles through the sky, and near the ground the air catches it, so it lands running. */
+  private fall(dt: number): void {
+    const { jeep, tumble } = this;
+    const up = jeep.y - this.land.height(jeep.x, jeep.z);
+    const [vx, down, vz] = jeep.motion;
+    const low = down < 0 && up < CUSHION;
+    const cushion = low && down < -SOFT ? Math.min(1, dt * 9) * (-SOFT - down) : 0;
+    const slow = low && Math.hypot(vx, vz) > RUN ? -dt * 1.6 : 0;
+    const roll = up > 30 ? 9 * dt : 0;
+    jeep.shove([vx * slow, cushion, vz * slow], [tumble[0] * roll, 0, tumble[1] * roll]);
+  }
+
+  /** Over the line: whatever the driver does, it slides, lifts off and goes in. */
+  private drag(m: Moment, doom: number, dt: number): void {
+    const { jeep } = this;
+    const [ox, oz] = [jeep.x - m.x, jeep.z - m.z];
+    const far = Math.hypot(ox, oz) || 1;
+    const [rx, rz] = [ox / far, oz / far];
+    const [inwards, round] = [13 + 20 * doom, 10 + 16 * doom];
+    const v = jeep.motion;
+    const k = Math.min(1, dt * (5 + 9 * doom));
+    // Off its wheels, so the tyres have nothing to hold on to.
+    const lift = (2.5 + 6 * doom - v[1]) * k + GRAVITY * dt;
+    jeep.shove(
+      [(m.vx - rx * inwards + rz * round - v[0]) * k, lift, (m.vz - rz * inwards - rx * round - v[2]) * k],
+      [(rx * 2 + jeep.forwardX) * doom * 3 * dt, -3 * dt, (rz * 2 + jeep.forwardZ) * doom * 3 * dt],
+    );
+  }
+
   private carry(m: Moment, up: number, dt: number): void {
     const { jeep } = this;
     this.near = 1;
     this.ride += dt;
-    if (jeep.boosting) this.fight += dt;
     const share = leanShare(up);
     const ox = jeep.x - (m.x + m.leanX * share);
     const oz = jeep.z - (m.z + m.leanZ * share);
     const far = Math.hypot(ox, oz) || 1;
     const [rx, rz] = [ox / far, oz / far];
-    // Round the way the funnel turns, in to its core, and up.
-    const goal: V3 = [m.vx + rz * ROUND + rx * (CORE - far) * 2.4, CLIMB, m.vz - rx * ROUND + rz * (CORE - far) * 2.4];
+    // Round the way the funnel turns, just outside it, up and ever faster.
+    const round = Math.min(ROUND[0] + (ROUND[1] - ROUND[0]) * Math.min(1, up / TOP), WHIRL * Math.max(far, 9));
+    const out = Math.max(-24, Math.min(24, (radiusAt(up) + 3.5 - far) * 3));
+    const goal: V3 = [m.vx + rz * round + rx * out, CLIMB, m.vz - rx * round + rz * out];
     const v = jeep.motion;
-    const k = Math.min(1, dt * 7);
-    jeep.shove([(goal[0] - v[0]) * k, (goal[1] - v[1]) * k + GRAVITY * dt, (goal[2] - v[2]) * k], [rx * 3.2 * dt, -2.4 * dt, rz * 3.2 * dt]);
-    if (this.fight > BREAK_OUT) return this.release([jeep.forwardX * 24, 9, jeep.forwardZ * 24], 'escaped');
-    if (this.ride > RIDE) this.release(this.throwTo(m, v, up), 'thrown');
+    const k = Math.min(1, dt * 11);
+    jeep.shove([(goal[0] - v[0]) * k, (goal[1] - v[1]) * k + GRAVITY * dt, (goal[2] - v[2]) * k], [(rx * 7 + jeep.forwardX * 5) * dt, -6 * dt, (rz * 7 + jeep.forwardZ * 5) * dt]);
+    if (up > TOP || this.ride > RIDE) this.release(this.throwTo(v, up));
   }
 
   /** The speed that lands it on the road, on the side it is already flying to. */
-  private throwTo(m: Moment, v: V3, up: number): V3 {
+  private throwTo(v: V3, up: number): V3 {
     const { jeep } = this;
     const side = v[2] < 0 ? -1 : 1;
-    // Further when it follows behind, so it is not over the jeep again as it lands.
-    const reach = THROW[0] + (THROW[1] - THROW[0]) * this.random() + (m.vz * side > 0 ? 30 : 0);
+    const reach = THROW[0] + (THROW[1] - THROW[0]) * this.random();
     const z = jeep.z + side * reach;
     const x = this.land.roadX(z);
     const drop = jeep.y - this.land.height(x, z);
-    const seconds = (KICK + Math.sqrt(Math.max(0, KICK * KICK + 2 * GRAVITY * Math.max(drop, up * 0.2)))) / GRAVITY;
+    const seconds = (KICK + Math.sqrt(Math.max(0, KICK * KICK + 2 * GRAVITY * Math.max(drop, up * 0.2)))) / GRAVITY + HANGS;
     return [(x - jeep.x) / seconds, KICK, (z - jeep.z) / seconds];
   }
 
-  private release(to: V3, how: GripEvent): void {
+  private release(to: V3): void {
     const v = this.jeep.motion;
-    this.jeep.shove([to[0] - v[0], to[1] - v[1], to[2] - v[2]], [0, 1.5, 0]);
+    const a = this.random() * Math.PI * 2;
+    this.tumble = [Math.cos(a), Math.sin(a)];
+    this.jeep.shove([to[0] - v[0], to[1] - v[1], to[2] - v[2]], [this.tumble[0] * 5, 2.5, this.tumble[1] * 5]);
     this.held = false;
+    this.flung = true;
     this.mercy = MERCY;
-    this.tell(how);
+    this.tell('thrown');
   }
 
   dispose(): void {

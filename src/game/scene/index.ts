@@ -754,6 +754,8 @@ export async function createDemo(
   // cluster as a flat disc (foliage.ts, MAP_LAYER).
   mapCam.layers.enable(MAP_LAYER);
 
+  /** 0..1: in the tornado's hands or thrown by it. The camera stands back and shakes. */
+  let wild = 0;
   let viewAngle = opts.view ?? null;
   /**
    * The chase camera's heading, eased. It follows where the jeep travels (in
@@ -790,7 +792,9 @@ export async function createDemo(
     view.yaw += (orbit.yaw - view.yaw) * ease;
     view.pitch += (orbit.pitch - view.pitch) * ease;
     const a = chase ? view.yaw : (viewAngle! * Math.PI) / 180;
-    const back = chase ? 8.5 * Math.cos(view.pitch) : 5.2;
+    const { grip } = tornado;
+    wild += ((grip.held || grip.flung ? 1 : 0) - wild) * (1 - Math.exp(-Math.max(0, dt) * 2.2));
+    const back = chase ? (8.5 + 5.5 * wild) * Math.cos(view.pitch) : 5.2;
     const bx = fx * Math.cos(a) - fz * Math.sin(a);
     const bz = fz * Math.cos(a) + fx * Math.sin(a);
     const cx = vehicle.x;
@@ -827,6 +831,9 @@ export async function createDemo(
     if (chase) look.set(cx + fx * ahead, cy + 0.8, cz + fz * ahead);
     else look.set(cx, cy + 0.35, cz);
     camera.lookAt(look);
+    // The storm shakes it, harder the nearer it is.
+    const shake = grip.held ? 1 : grip.near * grip.near * 0.7;
+    if (chase && shake > 0.01 && dt > 0) camRollSpeed += (Math.random() - 0.5) * shake * 26 * Math.min(dt, 0.03);
     // His camera rolls when a blast goes off near it, and swings back.
     camRollSpeed += (-90 * camRoll - 7 * camRollSpeed) * Math.min(dt, 0.03);
     camRoll += camRollSpeed * Math.min(dt, 0.03);
@@ -899,6 +906,7 @@ export async function createDemo(
       vehicle.forwardX,
       vehicle.forwardZ,
       vehicle.speed,
+      1 + 1.9 * tornado.storm,
     );
     bombs.step(
       dt,
@@ -919,9 +927,10 @@ export async function createDemo(
     cycle.overcast =
       remapClamp(w.clouds, 0.1, 1, 0, 0.8) +
       0.2 * remapClamp(w.lightning, 0, 0.9, 0, 1);
-    cycle.flash = lightnings.flash;
+    cycle.flash = Math.max(lightnings.flash, 0.4 * tornado.storm * tornado.bolts.flash);
     cycle.storm = tornado.storm;
-    tornado.flash.value = lightnings.flash;
+    composite.glow.value = 0.22 + 0.4 * tornado.storm;
+    tornado.flash.value = Math.max(lightnings.flash, tornado.bolts.flash);
     if (tornado.moment) {
       tornado.setDust(mixColour(world.biomes(tornado.moment.x, tornado.moment.z), "floor"), cycle.light.value);
       tornado.overhead(camera.position, sky.over.value);

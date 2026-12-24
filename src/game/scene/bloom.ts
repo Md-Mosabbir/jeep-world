@@ -16,10 +16,10 @@ import {
   type Texture,
   type WebGPURenderer,
 } from 'three/webgpu';
-import { Fn, Loop, exp, float, luminance, renderGroup, screenUV, smoothstep, texture, uniform, vec3, vec4 } from 'three/tsl';
+import { Fn, Loop, exp, float, luminance, renderGroup, screenUV, smoothstep, texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import { renderPass } from './stage';
 
-const TAPS = 9;
+const TAPS = 13;
 const RADIUS = 10;
 const THRESHOLD = 1.0;
 
@@ -52,7 +52,10 @@ export function createBloom(scene: Texture) {
   const h = uniform(new Vector2()).setGroup(renderGroup);
   const v = uniform(new Vector2()).setGroup(renderGroup);
   const pre = new MeshBasicNodeMaterial({ depthTest: false, depthWrite: false });
-  const s = texture(scene, screenUV).rgb;
+  // Four looks between the pixels, so a thin line of light (lightning) does not break up into dots.
+  const px = uniform(new Vector2()).setGroup(renderGroup);
+  const at = (x: number, y: number) => texture(scene, screenUV.add(px.mul(vec2(x, y)))).rgb;
+  const s = at(-1, -1).add(at(1, -1)).add(at(-1, 1)).add(at(1, 1)).mul(0.25);
   pre.colorNode = vec4(s.mul(smoothstep(THRESHOLD, THRESHOLD + 0.6, luminance(s))), 1);
   const passes: [QuadMesh, RenderTarget][] = [
     [new QuadMesh(pre), a],
@@ -81,6 +84,7 @@ export function createBloom(scene: Texture) {
       const hh = Math.max(1, Math.round(height / 4));
       a.setSize(w, hh);
       b.setSize(w, hh);
+      px.value.set(1 / width, 1 / height);
       h.value.set(RADIUS / w, 0);
       v.value.set(0, RADIUS / hh);
     },
