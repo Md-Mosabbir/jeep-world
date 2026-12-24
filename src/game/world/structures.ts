@@ -3,8 +3,7 @@
  * levelled for it (see sites.ts). Local +z is the front. Some are one piece,
  * some are laid out anew at every place from smaller ones (layouts.ts).
  */
-import type { V3 } from '../physics/math';
-import type { Paint, TownPiece } from '../scene/town';
+import type { Paint } from '../scene/town';
 import type { Biome } from './biomes';
 import type { Blueprint, KitPart, Part } from './blueprint';
 import type { BombKind } from './bombs';
@@ -12,49 +11,6 @@ import { stuntLayout, villageLayout, type Layout } from './layouts';
 import { CELL, DEEP, EAST, NORTH, SAND, SAND_DARK, SOUTH, STONE, STONE_DARK, WEST, WOOD, YELLOW, block, hide, post, ramp } from './masonry';
 import { DESERT_HOUSES, MEADOW_HOUSES, SNOW_HOUSES } from './pieces';
 import type { PlantKind } from './plants';
-
-const castle = (paint: Paint): Blueprint => {
-  const parts: (Part | KitPart)[] = [];
-  const add = (piece: TownPiece, x: number, y: number, z: number, yaw = 0, scale: number | V3 = CELL) => parts.push({ piece, at: [x, y, z], yaw, scale, paint });
-  const r = 15;
-  const floors = 4;
-  for (const [x, z] of [[-r, -r], [r, -r], [-r, r], [r, r]] as const) {
-    for (let f = 0; f < floors; f++)
-      for (const s of [-0.5, 0.5])
-        for (const [i, yaw] of [EAST, NORTH, WEST, SOUTH].entries()) {
-          const u = [CELL / 2, s * CELL] as const;
-          const [px, pz] = i % 2 ? [u[1], i === 1 ? -u[0] : u[0]] : [i ? -u[0] : u[0], u[1]];
-          add(f % 2 ? 'wall-window-stone' : 'wall', x + px, f * CELL, z + pz, yaw);
-        }
-    add('roof-high-point', x, floors * CELL, z, 0, [2.2 * CELL, 5.5, 2.2 * CELL]);
-    parts.push(hide(block(x, (floors * CELL - DEEP) / 2, z, 2 * CELL, floors * CELL + DEEP, 2 * CELL, STONE)), hide({ at: [x, floors * CELL + 2.2, z], turn: [0, Math.PI / 4, 0], colour: 0xc8553d, drum: { bottom: 4.4, top: 0.3, height: 4.4, sides: 4 } }));
-    parts.push(block(x, floors * CELL * 0.5, z, 5.2, floors * CELL - 0.4, 5.2, 0xffd27a, { glow: 0.7, solid: false }));
-  }
-  const curtain = (x: number, z: number, i: number) => {
-    for (const y of [0, 1]) add('wall-block', x, y * CELL, z);
-    parts.push(block(x, -0.7, z, CELL - 0.1, 1.5, CELL - 0.1, STONE_DARK, { solid: false }));
-    if (i % 2) add('wall-block', x, 2 * CELL, z, 0, [CELL, 1.1, CELL]);
-  };
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < 8; i++) {
-      const t = (i - 3.5) * CELL;
-      curtain(s * r, t, i);
-      // Front and back leave a gate wide enough for a drift.
-      if (i < 2 || i > 5) curtain(t, s * r, i);
-      else add('wall-block', t, 2 * CELL, s * r, 0, [CELL, 1.5, CELL]);
-    }
-    parts.push(hide(block(s * r, CELL - DEEP / 2, 0, CELL, 2 * CELL + DEEP, 8 * CELL, STONE)), hide(block(0, 2 * CELL + 0.75, s * r, 4 * CELL, 1.5, CELL, STONE_DARK)));
-    for (const side of [-1, 1]) {
-      parts.push(hide(block(side * 9, CELL - DEEP / 2, s * r, 2 * CELL, 2 * CELL + DEEP, CELL, STONE)));
-      add(side > 0 ? 'banner-red' : 'banner-green', side * 7.5, 0.4, s * (r + 0.35), s > 0 ? SOUTH : NORTH, [CELL, 5.5, CELL * 1.6]);
-    }
-  }
-  add('stall-red', 9.5, 0, -6, WEST, 2.4);
-  add('cart-high', -9.5, 0, 5, 0.5, 2.4);
-  add('cart', 9.5, 0, 6, 2.2, 2.4);
-  parts.push(ramp(0, -3.5, 5, 7, 2.2, WOOD));
-  return parts;
-};
 
 /** Smooth sides, shallow enough to drive to the top and jump off. */
 const pyramid: Blueprint = [
@@ -163,8 +119,9 @@ const FURNITURE = {
 } as const;
 
 export const STRUCTURES = {
-  castle: { parts: castle({ plaster: 0xcfc4b2, stone: STONE_DARK, red: 0xc8553d }), bombs: [['tnt', 5, 9], ['barrel', -6, -8]], radius: 21, biomes: ['meadow', 'badlands'] },
-  snowCastle: { parts: castle({ plaster: 0xc4d3e6, stone: 0x7c92b5, wood: 0x8fa3c2, boards: 0x6f86ad, red: 0x3f6fb0, green: 0xf0f6ff }), bombs: [['tnt', 5, 9], ['barrel', -6, -8]], radius: 21, biomes: ['snow'] },
+  // Too big and too varied for a list of parts: drawn and made solid by world/castle.
+  castle: { parts: [], bombs: [['tnt', 15, 47], ['barrel', -14, 48]], radius: 50, biomes: ['meadow', 'badlands'] },
+  snowCastle: { parts: [], bombs: [['tnt', 15, 47], ['barrel', -14, 48]], radius: 50, biomes: ['snow'] },
   village: { parts: [], layout: villageLayout(MEADOW_HOUSES, { ...FURNITURE, middles: ['fountain', 'fountain', 'well', 'bigStall'] }), bombs: [['tnt', 5.5, 3], ['fireworks', -5, -4]], radius: 21, biomes: ['meadow'] },
   desertVillage: { parts: [], layout: villageLayout(DESERT_HOUSES, { ...FURNITURE, middles: ['well', 'fountain', 'bigStall'] }), bombs: [['barrel', 5.5, 3], ['tnt', -5, -4]], radius: 21, biomes: ['desert'] },
   snowVillage: { parts: [], layout: villageLayout(SNOW_HOUSES, { ...FURNITURE, middles: ['campfire', 'campfire', 'well', 'fountain'] }), bombs: [['fireworks', 5.5, 3], ['barrel', -5, -4]], radius: 21, biomes: ['snow'] },
@@ -179,6 +136,8 @@ export const STRUCTURES = {
 
 export type StructureKind = keyof typeof STRUCTURES;
 export const STRUCTURE_KINDS = Object.keys(STRUCTURES) as StructureKind[];
+
+export const isCastle = (k: StructureKind) => k === 'castle' || k === 'snowCastle';
 
 export function structuresOf(b: Biome): StructureKind[] {
   return STRUCTURE_KINDS.filter(k => (STRUCTURES[k].biomes as readonly Biome[]).includes(b));
