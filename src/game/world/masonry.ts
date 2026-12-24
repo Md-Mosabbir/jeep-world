@@ -27,6 +27,17 @@ export function ramp(x: number, z: number, width: number, run: number, rise: num
   return block(x, rise / 2 - (thick / 2) * Math.cos(angle), z + (dir * run) / 2, width, thick, long, colour, { turn: [-dir * angle, 0, 0] });
 }
 
+/**
+ * A round town square, raised like a low plinth: a sloping kerb of big stones
+ * and cobbles laid in rings. The jeep drives up it anywhere.
+ */
+export const plaza = (radius: number, height: number, stones: readonly number[], joint: number): Part => ({
+  at: [0, height / 2 - DEEP / 2, 0],
+  colour: joint,
+  drum: { bottom: radius + 1.4 + DEEP * 2, top: radius, height: height + DEEP, sides: 40 },
+  cobbles: stones,
+});
+
 /** One cell of the town kit, in metres. */
 export const CELL = 3;
 /** Which way a wall faces: the kit's own stand on the +x side. */

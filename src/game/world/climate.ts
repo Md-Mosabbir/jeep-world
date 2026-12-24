@@ -16,7 +16,7 @@ export class LocalWeather {
     const k = Number.isNaN(this.cold) ? 1 : 1 - Math.exp(-dt / EASE);
     if (k === 1) this.cold = this.dry = 0;
     this.cold += (step(here.snow) - this.cold) * k;
-    this.dry += (step(here.desert) - this.dry) * k;
+    this.dry += (step(here.desert + here.hollow + here.ember) - this.dry) * k;
     const v = this.values;
     // The snowfield is always below freezing: what falls there is snow, and there are no thunderstorms.
     v.temperature = sky.temperature + (Math.min(sky.temperature, -6) - sky.temperature) * this.cold;

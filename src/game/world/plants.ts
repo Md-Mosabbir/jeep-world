@@ -5,9 +5,12 @@
  */
 import type { ModelName } from '../scene/models';
 import type { Blueprint } from './blueprint';
+import { GROWTHS } from './growths';
 
 export interface PlantSpec {
-  model: ModelName;
+  model?: ModelName;
+  /** Built here instead, from blocks (see growths.ts). Its `glow` parts shine. */
+  shape?: Blueprint;
   /** Another colour, and how far to go towards it (0..1). Light and dark parts stay so. */
   tint?: readonly [colour: number, amount: number];
   /** Shines this much: a little by day, fully at night. */
@@ -89,7 +92,54 @@ export const PLANTS = {
   glowLilies: { model: 'spire', size: 1.6, tint: [0x66f0ff, 0.8], glow: 0.9, sway: 1.2, perChunk: 16 },
   deepFerns: { model: 'fern', size: 2.6, tint: [0x3f9fc0, 0.7], sway: 0.6, perChunk: 20 },
   nightViolets: { model: 'violet', size: 3.4, tint: [0xff7be0, 0.5], glow: 0.5, sway: 0.4, perChunk: 14 },
+  // --- Blossom Hills
+  stoneLantern: { shape: GROWTHS.stoneLantern, solid: GROWTHS.stoneLantern, glow: 1, shadows: true, perChunk: 2 },
+  petalPoppies: { model: 'poppy', size: 1.6, tint: [0xff8fc4, 0.75], sway: 1, perChunk: 20 },
+  whiteIris: { model: 'lily', size: 1.6, tint: [0xfff4fa, 0.8], sway: 1, perChunk: 18 },
+  blushClover: { model: 'clover', size: 2.2, tint: [0xd6e86a, 0.6], sway: 1, perChunk: 14 },
+  // --- Jade Isles
+  rockStack: { shape: GROWTHS.rockStack, solid: GROWTHS.rockStack, shadows: true, perChunk: 4 },
+  tealFerns: { model: 'fern', size: 2.4, tint: [0x2f9fb0, 0.8], sway: 0.6, perChunk: 20 },
+  jadeReeds: { model: 'reed', size: 1.6, tint: [0x57c8a0, 0.7], sway: 1, perChunk: 20 },
+  sunSpires: { model: 'spire', size: 1.5, tint: [0xffe25a, 0.8], sway: 0.9, perChunk: 14 },
+  // --- Hollow Isles
+  voidCoral: { shape: GROWTHS.voidCoral, solid: GROWTHS.voidCoral, glow: 1, shadows: true, perChunk: 7 },
+  monolith: { shape: GROWTHS.monolith, solid: GROWTHS.monolith, glow: 1, shadows: true, perChunk: 1.5 },
+  voidLilies: { model: 'spire', size: 1.6, tint: [0xd68bff, 0.85], glow: 0.9, sway: 1, perChunk: 20 },
+  violetWisps: { model: 'wisp', size: 1.7, tint: [0x9a6cc0, 0.75], sway: 1, perChunk: 20 },
+  voidShards: { model: 'crystalShards', size: 1.4, tint: [0xe58bff, 0.8], glow: 1, perChunk: 10 },
+  // --- Ember Thicket
+  emberFungus: { shape: GROWTHS.emberFungus, solid: GROWTHS.emberFungus, glow: 1, shadows: true, perChunk: 8 },
+  crimsonFerns: { model: 'fern', size: 2.5, tint: [0xd0203c, 0.85], sway: 0.6, perChunk: 20 },
+  emberCaps: { model: 'inkCap', size: 2, tint: [0xff8a3c, 0.8], glow: 0.8, perChunk: 20, solidFrom: 1.7, solid: stalks(0.8, [-0.1, -0.2, 0.05], [0.22, 0.08, 0.05], [-0.14, 0.22, 0.05]) },
+  fireLilies: { model: 'spire', size: 1.6, tint: [0xffb02e, 0.8], glow: 0.7, sway: 0.9, perChunk: 14 },
+  // --- Cinder Organ
+  organPipes: { shape: GROWTHS.organPipes, solid: GROWTHS.organPipes, glow: 1, shadows: true, perChunk: 7 },
+  ashGrass: { model: 'wisp', size: 1.7, tint: [0xb8b0ac, 0.8], sway: 1, perChunk: 20 },
+  lavaLilies: { model: 'spire', size: 1.5, tint: [0xff5a1f, 0.85], glow: 0.8, sway: 0.8, perChunk: 14 },
+  greyAloes: { model: 'aloe', size: 1.7, tint: [0x7f7a88, 0.75], sway: 0.15, perChunk: 14 },
+  // --- Gilded Cloudsea
+  cloudHeap: { shape: GROWTHS.cloudHeap, glow: 1, shadows: true, perChunk: 7 },
+  goldLilies: { model: 'lily', size: 1.7, tint: [0xffc21f, 0.8], sway: 1, perChunk: 18 },
+  pearlViolets: { model: 'violet', size: 3.3, tint: [0xffe6f2, 0.75], sway: 0.4, perChunk: 18 },
+  sunReeds: { model: 'reed', size: 1.6, tint: [0xffd24a, 0.7], sway: 1, perChunk: 18 },
+  // --- Hushwood
+  ghostLilies: { model: 'spire', size: 1.6, tint: [0xe8f4ff, 0.9], glow: 0.7, sway: 1.1, perChunk: 14 },
+  ashFerns: { model: 'fern', size: 2.5, tint: [0xa8b0a0, 0.85], sway: 0.6, perChunk: 20 },
+  paleCaps: { model: 'toadstool', size: 2.3, tint: [0xe6e2d8, 0.8], perChunk: 18, solidFrom: 1.7, solid: stalks(0.6, [-0.1, -0.25, 0.07], [-0.1, 0.26, 0.07], [0.2, 0.05, 0.07]) },
+  mourningViolets: { model: 'violet', size: 3.3, tint: [0x8a86b8, 0.7], sway: 0.4, perChunk: 14 },
   // --- Stones
+  tanRock1: { model: 'sandstone1', tint: [0xb39a72, 0.6], shadows: true, perChunk: 5, sink: 0.3, solid: rock(0.95, 0.5, 1.3) },
+  tanRock2: { model: 'sandstone2', tint: [0xb39a72, 0.6], shadows: true, perChunk: 5, sink: 0.15, solid: rock(0.92, 0.6, 1.15) },
+  tanRock3: { model: 'sandstone3', tint: [0xb39a72, 0.6], shadows: true, perChunk: 5, sink: 0.3, solid: rock(0.95, 0.6, 1.25) },
+  emberRock1: { model: 'rock1', tint: [0x8a3434, 0.75], shadows: true, perChunk: 5, sink: 0.3, solid: rock(0.95, 0.5, 1.3) },
+  emberRock2: { model: 'rock2', tint: [0x8a3434, 0.75], shadows: true, perChunk: 5, sink: 0.15, solid: rock(0.92, 0.6, 1.15) },
+  darkRock1: { model: 'rock1', tint: [0x5a5662, 0.85], shadows: true, perChunk: 5, sink: 0.3, solid: rock(0.95, 0.5, 1.3) },
+  darkRock2: { model: 'rock2', tint: [0x5a5662, 0.85], shadows: true, perChunk: 5, sink: 0.15, solid: rock(0.92, 0.6, 1.15) },
+  creamRock1: { model: 'sandstone1', tint: [0xfff0cc, 0.6], shadows: true, perChunk: 5, sink: 0.3, solid: rock(0.95, 0.5, 1.3) },
+  creamRock2: { model: 'sandstone2', tint: [0xfff0cc, 0.6], shadows: true, perChunk: 5, sink: 0.15, solid: rock(0.92, 0.6, 1.15) },
+  paleStone1: { model: 'sandstone1', tint: [0xdcd8a0, 0.7], shadows: true, perChunk: 5, sink: 0.3, solid: rock(0.95, 0.5, 1.3) },
+  paleStone2: { model: 'sandstone2', tint: [0xdcd8a0, 0.7], shadows: true, perChunk: 5, sink: 0.15, solid: rock(0.92, 0.6, 1.15) },
   rock1: { model: 'rock1', shadows: true, perChunk: 5, sink: 0.3, solid: rock(0.95, 0.5, 1.3) },
   rock2: { model: 'rock2', shadows: true, perChunk: 5, sink: 0.15, solid: rock(0.92, 0.6, 1.15) },
   rock3: { model: 'rock3', shadows: true, perChunk: 5, sink: 0.3, solid: rock(0.95, 0.6, 1.25) },

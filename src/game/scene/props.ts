@@ -10,10 +10,10 @@
  */
 import type { Group, Node } from "three/webgpu";
 import { CHUNK_SIZE, type Chunk } from "./chunks";
-import { FOLIO_TREES } from "./folio-data";
 import {
   FolioFoliage,
   TREE_KINDS,
+  TREES,
   type ShadingContext,
   type TreeKind,
 } from "./foliage";
@@ -51,7 +51,7 @@ export interface PropsOptions {
 
 /** Leaf balls per tree kind, from his models. */
 const LEAVES_PER_TREE = Math.max(
-  ...TREE_KINDS.map((k) => FOLIO_TREES[k].leaves.length),
+  ...TREE_KINDS.map((k) => TREES[k].leaves.length),
 );
 
 /** A loose thing lower than this over the ground stops nothing: the wheels roll over it. */
@@ -78,15 +78,15 @@ export class Props {
     // Per-chunk budgets; pools are sized for every chunk that can be loaded.
     const per = (n: number) =>
       Math.ceil(n * opts.maxChunks * opts.density) + 16;
-    const trees = { oak: per(8), birch: per(7), cherry: per(6) };
+    const trees = Object.fromEntries(
+      TREE_KINDS.map((k) => [k, per({ oak: 8, birch: 7, cherry: 6, blossom: 12, gilded: 7, pale: 13, jade: 5, jadeTwin: 4 }[k])]),
+    ) as Record<TreeKind, number>;
     this.foliage = new FolioFoliage(group, {
       ctx: opts.shading,
       shadows: opts.shadows,
       trunkCapacity: trees,
       leafCapacity: {
-        oak: trees.oak * LEAVES_PER_TREE,
-        birch: trees.birch * LEAVES_PER_TREE,
-        cherry: trees.cherry * LEAVES_PER_TREE,
+        ...(Object.fromEntries(TREE_KINDS.map((k) => [k, trees[k] * Math.min(LEAVES_PER_TREE, TREES[k].leaves.length)])) as Record<TreeKind, number>),
         bush: per(20),
       },
       flowerCapacity: per(48),
@@ -108,9 +108,7 @@ export class Props {
   counts(): Record<PropKind, number> {
     const f = this.foliage;
     return {
-      oak: f.trunks.oak.used,
-      birch: f.trunks.birch.used,
-      cherry: f.trunks.cherry.used,
+      ...(Object.fromEntries(TREE_KINDS.map((k) => [k, f.trunks[k].used])) as Record<TreeKind, number>),
       bush: f.leaves.bush.used,
       flowers: f.flowers.used,
       ...this.kit.counts(),
@@ -139,7 +137,7 @@ export class Props {
   ): void {
     const f = this.foliage;
     const y = this.world.height(x, z) - 0.15;
-    const leaves = FOLIO_TREES[kind].leaves;
+    const leaves: readonly (readonly [number, number, number, number])[] = TREES[kind].leaves;
     // Check room first so a tree never shows without its leaves.
     if (
       f.trunks[kind].used >= f.trunks[kind].capacity ||
@@ -192,6 +190,7 @@ export class Props {
         const h = (k: number) => hash2(gx, gz, w.seed + k * 7919);
         const biome = SPECS[w.biome(x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell)];
         const g = biome.green * d;
+        const { kinds: trees, share: wooded } = biome.trees;
         // The biome's own plants: at most one on each square.
         if (biome.plants.length) {
           const x = x0 + (i + 0.15 + 0.7 * h(31)) * cell;
@@ -213,11 +212,9 @@ export class Props {
           if (w.canGrow(x, z) && !isTaken(taken, x, z, 0.5)) {
             const fo = w.forest(x, z);
             const ny = w.normalY(x, z, 1.5);
-            const p = fo > 0.52 ? 0.45 + (fo - 0.52) * 1.6 : 0.04;
-            if (h(3) < p * g && ny > 0.8) {
-              const r = h(4);
-              const kind: TreeKind =
-                r < 0.4 ? "oak" : r < 0.75 ? "birch" : "cherry";
+            const p = fo > 0.52 ? 0.45 + (fo - 0.52) * 1.6 : 0.04 + 0.2 * (wooded > 1 ? 1 : 0);
+            if (h(3) < p * wooded * d && ny > 0.8) {
+              const kind = trees[Math.min(trees.length - 1, Math.floor(h(4) * trees.length))]!;
               this.tree(owned, solids, kind, x, z, 0.8 + 0.35 * h(5), h(6) * 6.283);
             }
           }
@@ -330,7 +327,7 @@ export class Props {
       foot -= Math.min(footOf(solid) * Math.sqrt(1 / (up * up) - 1), 0.5) * size * scale;
     }
     pool.set(s, x, foot, z, scale, yaw, y);
-    if (!solid || !this.opts.models || scale < solidFrom) return;
+    if (!solid || (!this.opts.models && !(PLANTS[kind] as PlantSpec).shape) || scale < solidFrom) return;
     const tall = solid.filter((p) => !("piece" in p) && foot + topOf(p) * size * scale > y + LOW);
     this.block(solids, tall, x, foot, z, yaw, scale * size);
   }

@@ -32,6 +32,8 @@ export interface Structure {
   z: number;
   yaw: number;
   level: number;
+  /** Its own floor over the levelled ground (0 for most). */
+  floor: number;
   radius: number;
   /** 1 is the size it is drawn at. */
   scale: number;
@@ -116,9 +118,9 @@ export class Sites {
     let spot = this.spot(i, j, STRUCTURE_CELL, near, h);
     // Stunt parks fit anywhere, so they take a smaller share.
     const own = structuresOf(land.biome(spot.x, spot.z)).filter(k => k !== 'stuntPark');
-    const kinds: StructureKind[] = [...own, ...own, 'stuntPark'];
+    const kinds: StructureKind[] = [...own, ...own, ...own, 'stuntPark'];
     const kind = kinds[Math.floor(h(6) * kinds.length)]!;
-    const { radius: drawn, sizes = [1, 1] }: StructureSpec = STRUCTURES[kind];
+    const { radius: drawn, sizes = [1, 1], floor = 0 }: StructureSpec = STRUCTURES[kind];
     const scale = sizes[0] + (sizes[1] - sizes[0]) * h(9);
     const radius = drawn * scale;
     spot = this.spot(i, j, STRUCTURE_CELL, near + radius * PAD_REACH, h);
@@ -135,7 +137,7 @@ export class Sites {
     const hi = Math.max(...hs);
     if (hi - lo > radius * 0.75) return null;
     if (!structuresOf(land.biome(x, z)).includes(kind)) return null;
-    return { kind, x, z, yaw: spot.along + Math.floor(h(7) * 4) * (Math.PI / 2), level: (lo + hi) / 2, radius, scale };
+    return { kind, x, z, yaw: spot.along + Math.floor(h(7) * 4) * (Math.PI / 2), level: (lo + hi) / 2, floor: floor * scale, radius, scale };
   }
 
   /** Beside the road in squares the road crosses, so a drive passes plenty; anywhere in the others. */

@@ -54,6 +54,7 @@ import {
   cameraPosition,
   color,
   distance,
+  min,
   float,
   floor,
   mix,
@@ -381,7 +382,9 @@ export class Grass {
         .toVar();
       const looks = texture(lookMap, xz.div(SPAN)).toVar();
       bladeColor.assign(looks.rgb);
-      const tall = looks.a.mul(GRASS_TALLEST);
+      // Tall stands bow down between the camera and the jeep, so they never hide it.
+      const away = distance(vec3(xz.x, ground.r.add(ground.b), xz.y), cameraPosition);
+      const tall = min(looks.a.mul(GRASS_TALLEST), smoothstep(6, 13, away).mul(GRASS_TALLEST).add(0.9));
       // His terrainNode: the grass lies down where the wheels went.
       if (opts.tracks) grass.mulAssign(opts.tracks(xz).oneMinus());
       grassAmount.assign(grass);

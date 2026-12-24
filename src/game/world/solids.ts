@@ -28,6 +28,11 @@ export const TREE_SOLIDS: Record<TreeKind, Blueprint> = {
   oak: [pole(0, -0.04, 0.15, -0.5, 2.6)],
   birch: [pole(0, 0.01, 0.13, -0.5, 3.2)],
   cherry: [pole(0.05, -0.05, 0.17, -0.5, 2.3)],
+  blossom: [pole(0.05, -0.05, 0.17, -0.5, 2.3)],
+  gilded: [pole(0, 0.01, 0.13, -0.5, 3.2)],
+  pale: [pole(0, -0.04, 0.15, -0.5, 2.6)],
+  jade: [pole(0, 0, 0.22, -0.5, 9)],
+  jadeTwin: [pole(0, 0, 0.24, -0.5, 7)],
 };
 
 export const KIT_SOLIDS: Record<(typeof KIT_KINDS)[number], Blueprint | null> = {

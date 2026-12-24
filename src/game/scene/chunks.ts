@@ -12,7 +12,7 @@ import {
   type Group,
   type Material,
 } from "three/webgpu";
-import { mixColour } from "../world/biomes";
+import { mixColour, mixLake } from "../world/biomes";
 import { linear, mixRgb } from "./palette";
 import { LAKE_CELL, isGrassy, type Lake, type World } from "./terrain";
 
@@ -33,10 +33,6 @@ export interface Chunk {
 
 // Bruno Simon's floor colours (folio-2025 Terrain.js, MIT): the dry end of his dirt gradient.
 const C = {
-  dirt: linear(0xffa94e),
-  // His water gradient (by depth): dirt at the shore, then turquoise, then deep blue.
-  shallow: linear(0x5bc2b9),
-  deep: linear(0x13375f),
   cave: linear(0x5d4a68),
   caveDark: linear(0x3c2f4c),
 };
@@ -140,11 +136,13 @@ function* chunkSteps(
       let c: [number, number, number];
       if (kind === "water") {
         const b = Math.min(1, Math.max(0, (wdepth?.[k] ?? 0) / 3.6));
+        const w = world.biomes(x, z);
+        const shallow = mixLake(w, 0);
         c =
           b < 0.3
-            ? mixRgb(C.dirt, C.shallow, b / 0.3)
-            : mixRgb(C.shallow, C.deep, Math.min(1, (b - 0.3) / 0.6));
-      } else if (kind === "dirt") c = C.dirt;
+            ? mixRgb(mixColour(w, "road"), shallow, b / 0.3)
+            : mixRgb(shallow, mixLake(w, 1), Math.min(1, (b - 0.3) / 0.6));
+      } else if (kind === "dirt") c = mixColour(world.biomes(x, z), "road");
       else if (kind === "cave") c = mixRgb(C.cave, C.caveDark, mt);
       else {
         const w = world.biomes(x, z);

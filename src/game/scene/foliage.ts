@@ -54,6 +54,8 @@ import {
   Vector3,
   type Group,
   type Node,
+  Color,
+  CylinderGeometry,
 } from "three/webgpu";
 import { InstancePool } from "./instance-pool";
 import { frost, leafAutumn } from "./snow";
@@ -454,11 +456,48 @@ const srgbToLinear = (c: number) => {
   return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
 };
 
-export type TreeKind = keyof typeof FOLIO_TREES;
-export const TREE_KINDS = Object.keys(FOLIO_TREES) as TreeKind[];
+interface Tree {
+  /** Which of his trunks it has, and the colour it is dyed; none for a plain pole. */
+  trunk?: keyof typeof FOLIO_TREES;
+  dye?: string;
+  /** A straight pole instead: height, thickness, colour. */
+  pole?: readonly [number, number, string];
+  leaves: readonly (readonly [number, number, number, number])[];
+}
+
+/** Bruno's three trees, and ours: his trunks in other colours, and the ball trees of the Jade Isles. */
+export const TREES = {
+  oak: { trunk: 'oak', leaves: FOLIO_TREES.oak.leaves },
+  birch: { trunk: 'birch', leaves: FOLIO_TREES.birch.leaves },
+  cherry: { trunk: 'cherry', leaves: FOLIO_TREES.cherry.leaves },
+  blossom: { trunk: 'cherry', dye: '#6b4550', leaves: FOLIO_TREES.cherry.leaves },
+  gilded: { trunk: 'birch', dye: '#fff0cf', leaves: FOLIO_TREES.birch.leaves },
+  pale: { trunk: 'oak', dye: '#b9b4ae', leaves: FOLIO_TREES.oak.leaves },
+  jade: { pole: [9.5, 0.2, '#c9ac78'], leaves: [[0, 10.3, 0, 2.1]] },
+  jadeTwin: { pole: [7.4, 0.22, '#c9ac78'], leaves: [[0, 8.2, 0, 1.9], [0.25, 4.6, 0.15, 1.15]] },
+} as const satisfies Record<string, Tree>;
+export type TreeKind = keyof typeof TREES;
+export const TREE_KINDS = Object.keys(TREES) as TreeKind[];
 
 function trunkGeometry(kind: TreeKind): BufferGeometry {
-  const t = FOLIO_TREES[kind].body;
+  const tree: Tree = TREES[kind];
+  if (tree.pole) {
+    const [height, radius, hex] = tree.pole;
+    const pole = new CylinderGeometry(radius * 0.7, radius * 1.5, height + 1, 8, 4);
+    pole.translate(0, height / 2 - 0.5, 0);
+    pole.deleteAttribute('uv');
+    const c = new Color(hex);
+    const at = pole.getAttribute('position');
+    const dyed = new Float32Array(at.count * 3);
+    for (let i = 0; i < at.count; i++) {
+      const k = 0.65 + 0.45 * Math.min(1, Math.max(0, at.getY(i) / height));
+      dyed.set([c.r * k, c.g * k, c.b * k], i * 3);
+    }
+    pole.setAttribute('color', new BufferAttribute(dyed, 3));
+    return pole;
+  }
+  const t = FOLIO_TREES[tree.trunk!].body;
+  const dye = tree.dye ? new Color(tree.dye) : null;
   const g = new BufferGeometry();
   g.setAttribute(
     "position",
@@ -467,7 +506,16 @@ function trunkGeometry(kind: TreeKind): BufferGeometry {
   g.setAttribute("normal", new BufferAttribute(new Float32Array(t.normal), 3));
   g.setAttribute(
     "color",
-    new BufferAttribute(new Float32Array(t.color.map(srgbToLinear)), 3),
+    new BufferAttribute(
+      new Float32Array(
+        t.color.map((v, i) => {
+          const own = srgbToLinear(v);
+          // The dye, with the light and dark of his own colours left in.
+          return dye ? [dye.r, dye.g, dye.b][i % 3]! * (0.72 + own) : own;
+        }),
+      ),
+      3,
+    ),
   );
   g.setIndex(new BufferAttribute(new Uint16Array(t.index), 1));
   return g;
@@ -483,13 +531,14 @@ function trunkGeometry(kind: TreeKind): BufferGeometry {
 export function seasonal(
   base: Node<"vec3">,
   pick: Node<"float">,
+  evergreen = false,
 ): Node<"vec3"> {
   const fall = mix(
     mix(color("#e8b530"), color("#e0782a"), pick.mul(2).clamp(0, 1)),
     color("#c4402a"),
     pick.mul(2).sub(1).clamp(0, 1),
   );
-  const turned = mix(
+  const turned = evergreen ? base : mix(
     base,
     fall.mul(0.8),
     leafAutumn.mul(pick.mul(0.35).add(0.65)),
@@ -524,9 +573,16 @@ export const FOLIAGE_COLORS = {
   oak: ["#b4b536", "#d8cf3b"],
   birch: ["#ff4f2b", "#ff903f"],
   cherry: ["#ff6d6d", "#ff9990"],
+  blossom: ["#ee86b6", "#ffc7de"],
+  gilded: ["#ef8fb4", "#ffd49a"],
+  pale: ["#9aa09c", "#d9d9d0"],
+  jade: ["#17626f", "#45b0a2"],
+  jadeTwin: ["#17626f", "#45b0a2"],
   bush: ["#b4b536", "#d8cf3b"],
 } as const;
 export type FoliageKind = keyof typeof FOLIAGE_COLORS;
+/** These keep their colour in autumn. */
+const EVERGREEN: readonly FoliageKind[] = ["blossom", "gilded", "pale", "jade", "jadeTwin"];
 
 export interface FoliageOptions {
   ctx: ShadingContext;
@@ -580,6 +636,7 @@ export class FolioFoliage {
         pool,
         FOLIAGE_COLORS[kind],
         kind !== "bush",
+        EVERGREEN.includes(kind),
       );
       pool.mesh.castShadow = opts.shadows;
       pool.mesh.receiveShadow = true;
@@ -588,7 +645,7 @@ export class FolioFoliage {
       this.leaves[kind] = pool;
       const disc = new Mesh(
         this.discGeometry,
-        this.discMaterial(pool, FOLIAGE_COLORS[kind]),
+        this.discMaterial(pool, FOLIAGE_COLORS[kind], EVERGREEN.includes(kind)),
       );
       disc.count = 2;
       disc.frustumCulled = false;
@@ -628,6 +685,7 @@ export class FolioFoliage {
   private discMaterial(
     pool: InstancePool,
     colors: readonly [string, string],
+    evergreen: boolean,
   ): MeshLambertNodeMaterial {
     const inst = pool.instNode();
     const centre = inst.xyz;
@@ -640,6 +698,7 @@ export class FolioFoliage {
         .sin()
         .mul(43758.5453)
         .fract(),
+      evergreen,
     );
     m.positionNode = centre.add(
       positionLocal.add(vec3(0, 0.6, 0)).mul(inst.w),
@@ -662,6 +721,7 @@ export class FolioFoliage {
     pool: InstancePool,
     colors: readonly [string, string],
     seeThrough: boolean,
+    evergreen: boolean,
   ) {
     const inst = pool.instNode();
     const extra = pool.extraNode();
@@ -694,6 +754,7 @@ export class FolioFoliage {
           .sin()
           .mul(43758.5453)
           .fract(),
+        evergreen,
       ) as unknown as Node<"vec3">,
       alphaNode: this.foliageAlpha(seeThrough),
       groundY: extra.y,

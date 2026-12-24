@@ -60,7 +60,7 @@ describe('where small plants grow', () => {
 
   it('stays within what a phone or laptop can draw', () => {
     const shapes = readShapes(plantFile());
-    const cost = along(60).map(list => list.reduce((n, p) => n + shapes[(PLANTS[p.kind] as PlantSpec).model].index!.count / 3, 0));
+    const cost = along(60).map(list => list.reduce((n, p) => n + shapes[(PLANTS[p.kind] as PlantSpec).model!].index!.count / 3, 0));
     expect(cost.reduce((a, b) => a + b, 0) / cost.length).toBeLessThan(14000);
   });
 });

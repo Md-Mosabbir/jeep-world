@@ -111,8 +111,8 @@ const smooth = (e0: number, e1: number, x: number) => {
 export const ROAD_HALF_WIDTH = 3.2;
 export const ROAD_BLEND = 11;
 
-export type Ground = 'grass' | 'dry' | 'dirt' | 'rock' | 'water' | 'sand' | 'snow' | 'clay' | 'moss' | 'cave';
-const BARE: readonly Ground[] = ['dirt', 'rock', 'water', 'cave'];
+export type Ground = 'grass' | 'dry' | 'dirt' | 'rock' | 'water' | 'sand' | 'snow' | 'clay' | 'moss' | 'cave' | 'paved';
+const BARE: readonly Ground[] = ['dirt', 'rock', 'water', 'cave', 'paved'];
 /** Grass of some kind grows on all open ground, in every biome. */
 export const isGrassy = (g: Ground) => !BARE.includes(g);
 
@@ -201,8 +201,8 @@ export class World {
     const home = smooth(420, 160, Math.hypot(x, z));
     const wx = x + 45 * this.n1.noise(x / 210, z / 210);
     const wz = z + 45 * this.n1.noise(x / 210 - 40, z / 210 + 40);
-    const warm = this.n2.noise(wx / 1050 + 91.3, wz / 1050 - 17.9);
-    const wet = this.n3.noise(wx / 1050 - 33.1, wz / 1050 + 60.2);
+    const warm = this.n2.noise(wx / 1500 + 91.3, wz / 1500 - 17.9);
+    const wet = this.n3.noise(wx / 1500 - 33.1, wz / 1500 + 60.2);
     return weigh(warm * (1 - home), wet * (1 - home));
   }
 
@@ -228,6 +228,22 @@ export class World {
       const ridge = 1 - Math.abs(this.n2.noise(x / 260 + 3, z / 260 - 9));
       h += w.snow * ridge ** 3 * 38;
     }
+    if (w.jade > 0.02) {
+      // Flat-topped islands of land, one step over the other.
+      const m = this.n2.fbm(x / 120 + 4, z / 120 + 11, 2);
+      h += w.jade * (9 * smooth(0.08, 0.17, m) + 10 * smooth(0.3, 0.37, m));
+    }
+    if (w.cinder > 0.02) {
+      const m = 0.5 + 0.5 * this.n3.fbm(x / 110 - 6, z / 110 + 2, 2);
+      const step = m * 6;
+      h += w.cinder * (Math.floor(step) + smooth(0.75, 1, step - Math.floor(step))) * 2.4;
+    }
+    if (w.cloudsea > 0.02) h += w.cloudsea * 6 * (0.5 + 0.5 * this.n2.noise(x / 45, z / 45)) ** 2;
+    if (w.ember > 0.02) {
+      const ridge = 1 - Math.abs(this.n1.noise(x / 120 + 9, z / 120));
+      h += w.ember * ridge ** 3 * 14;
+    }
+    if (w.hollow > 0.02) h += w.hollow * 5 * smooth(0.1, 0.5, this.n1.noise(x / 80 + 2, z / 80 - 5));
     return h * far;
   }
 
@@ -255,6 +271,12 @@ export class World {
       if (cut > 0) h += (Math.min(h, caveFloor(c, t)) - h) * cut;
     }
     return h;
+  }
+
+  /** How high the raised floor of a village stands over the ground here; 0 outside. */
+  floor(x: number, z: number): number {
+    for (const s of this.sites.structuresNear(x, z, 45)) if (s.floor && Math.hypot(x - s.x, z - s.z) < s.radius) return s.floor;
+    return 0;
   }
 
   /** The cave (x, z) is in, if any. */
@@ -357,7 +379,6 @@ export class World {
     return Math.sqrt(dx * dx + dz * dz) / (lake.r * wobble);
   }
 
-  /** The lake around (x, z) and the water depth there (negative on dry ground), or null far from any lake. */
   /** The lake surface height here, or -Infinity on dry land. */
   waterLevel(x: number, z: number): number {
     const w = this.water(x, z);
@@ -394,6 +415,7 @@ export class World {
     // A bare shore around the water, in his orange dirt.
     if (w && w.d < 1.12) return 'dirt';
     if (this.caveAt(x, z)) return 'cave';
+    if (this.floor(x, z) > 0) return 'paved';
     const d = Math.abs(this.roadDistance(x, z));
     if (d < ROAD_HALF_WIDTH + 0.6 + this.n3.noise(x / 3, z / 3) * 0.5) return 'dirt';
     if (normalY < 0.7 + this.n3.noise(x / 9, z / 9) * 0.04) return 'rock';
@@ -406,9 +428,11 @@ export class World {
   /** What the grass looks like here. */
   grass(x: number, z: number): { colour: [number, number, number]; height: number } {
     const n = this.n1.noise(x / 13 + 7, z / 13) + 0.5 * this.n2.noise(x / 4, z / 4);
-    // Wide stands of tall grass with short lawns between them, ragged at the edges.
+    // Stands of really tall grass, a belt of medium grass around them and short lawns between, ragged at the edges.
     const stand = this.n2.noise(x / 46 - 21, z / 46 + 9) + 0.35 * this.n3.noise(x / 9, z / 9);
-    return mixGrass(this.biomes(x, z), smooth(0, 0.55, n), smooth(-0.2, 0.5, stand));
+    // Beside the road it stays low, so you can see where you are going.
+    const verge = smooth(5, 15, Math.abs(this.roadDistance(x, z)));
+    return mixGrass(this.biomes(x, z), smooth(0, 0.55, n), smooth(-0.45, -0.1, stand) * (0.35 + 0.65 * verge) + smooth(0.28, 0.5, stand) * verge);
   }
 
   /** 0..1 mottling for the grass colour. */

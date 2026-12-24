@@ -29,6 +29,14 @@ const LITTER: Record<Biome, { share: number; colours: readonly number[] }> = {
   badlands: { share: 0.55, colours: [0xb8442c, 0xe2963f, 0x7a3326] },
   desert: { share: 0.2, colours: [0xc9a259, 0xa98a4a] },
   snow: { share: 0.12, colours: [0x7a5a48, 0x9c7b5e] },
+  // Petals, spores, embers and ash.
+  blossom: { share: 1, colours: [0xffc7de, 0xf29aca, 0xffe9f2, 0xee86b6] },
+  jade: { share: 0.35, colours: [0x45b0a2, 0x8fd16a, 0x2f7fa8] },
+  hollow: { share: 0.3, colours: [0xc77dff, 0x826582, 0xe6d3e8] },
+  ember: { share: 0.8, colours: [0xf3974c, 0xc2303a, 0x5a1212, 0xffc04a] },
+  cinder: { share: 0.7, colours: [0xb9b2b0, 0x7a7478, 0xf2842c] },
+  cloudsea: { share: 0.7, colours: [0xffe08a, 0xfff3c9, 0xf6b6d0] },
+  hushwood: { share: 0.8, colours: [0xb9b9b0, 0x878d76, 0xd9d9d0] },
 };
 
 export interface LeafLand {

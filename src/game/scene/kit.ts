@@ -1014,11 +1014,12 @@ export class Kit {
         Math.ceil(spec.perChunk * opts.maxChunks * Math.max(1, opts.density)) +
         4;
       const { plant } = spec;
-      const shape = plant ? opts.models?.shapes[plant.model].clone() : spec.geometry!(opts.models?.town ?? null);
+      const built = plant?.shape;
+      const shape = built ? blueprintGeometry(built) : plant ? opts.models?.shapes[plant.model!].clone() : spec.geometry!(opts.models?.town ?? null);
       const pool = new InstancePool(shape ?? new BufferGeometry(), cap);
-      pool.mesh.material = plant ? this.track(plantMaterial(opts, pool, plant)) : this.material(opts, pool, spec);
+      pool.mesh.material = plant && !built ? this.track(plantMaterial(opts, pool, plant)) : this.material(opts, pool, built && plant.glow ? { ...spec, glowAlways: true } : spec);
       // Without the files (or, in tests, without a browser) there is nothing to draw it with.
-      pool.enabled = !plant || !!opts.models?.texture;
+      pool.enabled = !plant || !!built || !!opts.models?.texture;
       pool.mesh.visible = pool.enabled;
       pool.mesh.castShadow = opts.shadows && spec.shadows === true;
       pool.mesh.receiveShadow = true;

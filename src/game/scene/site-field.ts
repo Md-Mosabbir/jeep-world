@@ -106,12 +106,12 @@ export class SiteField {
       if (parts.length && !this.stand(own, s.kind, s.x, s.level, s.z, s.scale, s.yaw)) continue;
       for (const part of blueprintSolids(parts, [s.x, s.level, s.z], s.yaw, s.scale)) own.solids.push(this.addSolid(part));
       for (const p of piecesOf(s, this.world.seed)) {
-        if (!this.stand(own, p.kind, p.x, s.level, p.z, p.scale, p.yaw)) continue;
-        for (const part of blueprintSolids(PIECES[p.kind], [p.x, s.level, p.z], p.yaw, p.scale)) own.solids.push(this.addSolid(part));
+        if (!this.stand(own, p.kind, p.x, s.level + s.floor, p.z, p.scale, p.yaw)) continue;
+        for (const part of blueprintSolids(PIECES[p.kind], [p.x, s.level + s.floor, p.z], p.yaw, p.scale)) own.solids.push(this.addSolid(part));
       }
       for (const p of (STRUCTURES[s.kind] as StructureSpec).plants ?? []) {
         const [dx, , dz] = rotate(axisAngle([0, 1, 0], s.yaw), [p.x, 0, p.z]);
-        this.grow(own, p.kind, s.x + dx, s.level, s.z + dz, p.scale, p.yaw);
+        this.grow(own, p.kind, s.x + dx, s.level + s.floor, s.z + dz, p.scale, p.yaw);
       }
     }
     for (const cave of this.world.sites.cavesNear(x, z, CAVE_CELL / 2)) if (mine(cave)) this.roof(own, cave);

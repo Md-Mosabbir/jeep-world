@@ -10,6 +10,7 @@
  */
 import { Color, Vector3 } from "three/webgpu";
 import { renderGroup, uniform } from "three/tsl";
+import type { Air } from "../world/biomes";
 import { linear } from "./palette";
 
 interface Preset {
@@ -39,7 +40,7 @@ interface Preset {
 const DAY: Preset = {
   light: 0xffd2c2,
   intensity: 1.2,
-  shadow: 0x7550f4,
+  shadow: 0x7e64de,
   fog: 0x00ffff,
   fogB: 0x9b89ff,
   fogNear: 0.315,
@@ -185,6 +186,9 @@ export class DayCycle {
   overcast = 0;
   flash = 0;
 
+  /** The air of the land around, over the time of day's; null in lands that have none of their own. */
+  place: Air | null = null;
+
   constructor() {
     this.apply();
   }
@@ -231,6 +235,9 @@ export class DayCycle {
     lerpColor(tmp, A.hemi, B.hemi, t);
     this.hemiColor.setRGB(tmp.x, tmp.y, tmp.z);
 
+    const dark = this.place?.dark ?? 0;
+    if (this.place && this.place.amount > 0.001) this.tint(this.place, mixN(A.night, B.night));
+
     // Light direction: blend elevation and bearing (the bearing the short way round).
     let da = B.azimuth - A.azimuth;
     if (da > 180) da -= 360;
@@ -245,8 +252,9 @@ export class DayCycle {
       )
       .normalize();
 
-    this.night.value = mixN(A.night, B.night);
-    this.sunDisc.value = mixN(A.sunDisc, B.sunDisc);
+    // Where it is always dark the stars and lamps are out, but the light stays: you can still drive.
+    this.night.value = Math.max(mixN(A.night, B.night), dark);
+    this.sunDisc.value = mixN(A.sunDisc, B.sunDisc) * (1 - dark);
     if (this.overcast > 0 || this.flash > 0) this.weather(k);
     const s = this.state;
     s.progress = p;
@@ -255,6 +263,15 @@ export class DayCycle {
     s.intensity = k * (1 - 0.68 * Math.min(1, Math.max(0, this.overcast)));
     s.elevation = (el * 180) / Math.PI;
     s.azimuth = (az * 180) / Math.PI;
+  }
+
+  /** The land's own sky and fog, dimmer at night. */
+  private tint(p: Air, night: number): void {
+    const dim = 1 - 0.72 * night;
+    const keep = 1 - p.amount;
+    for (const [to, c] of [[this.skyTop, p.skyTop], [this.horizon, p.horizon], [this.fog, p.fog], [this.fogB, p.fogB]] as const)
+      to.value.set(to.value.x * keep + c[0] * dim, to.value.y * keep + c[1] * dim, to.value.z * keep + c[2] * dim);
+    this.fogColor.setRGB(this.fog.value.x, this.fog.value.y, this.fog.value.z);
   }
 
   /** Ours: clouds and lightning on top of the time of day. */

@@ -132,7 +132,7 @@ import { Bombs } from "../effects/bombs";
 import { bombGeometry } from "../effects/bomb-shapes";
 import { Leaves } from "../effects/leaves";
 import { WindLines } from "../effects/wind-lines";
-import { mixColour } from "../world/biomes";
+import { mixAir, mixColour } from "../world/biomes";
 import { BOMBS } from "../world/bombs";
 import { LocalWeather } from "../world/climate";
 import { sheen, type WetLook } from "./wet";
@@ -491,8 +491,7 @@ export async function createDemo(
   const wet = uniform(0).setGroup(renderGroup);
   /** The jeep gets wet and dries faster than the ground. */
   const soaked = uniform(0).setGroup(renderGroup);
-  const clock = uniform(0).setGroup(renderGroup);
-  const jeepWet: WetLook = { amount: soaked, time: clock, cycle };
+  const jeepWet: WetLook = { amount: soaked, cycle };
   const perlin = perlinTexture(64);
   // Puddles gather in patches on bare, level ground.
   const puddles = texture(perlin, worldXZ.mul(0.021)).r
@@ -644,7 +643,7 @@ export async function createDemo(
   const explosions = new Explosions(effects, props.foliage.perlin, haze.color, fogFactor);
   const leaves = new Leaves(
     {
-      height: (x, z) => field.height(x, z),
+      height: (x, z) => field.height(x, z) + world.floor(x, z),
       waterLevel: (x, z) => world.waterLevel(x, z),
       biome: (x, z) => world.biome(x, z),
       forest: (x, z) => world.forest(x, z),
@@ -810,6 +809,7 @@ export async function createDemo(
     const w = local.at(weather.advance(dt), here, dt);
     // The ground lights things from below in its own colour.
     groundTint.value.set(...mixColour(here, "floor")).multiplyScalar(0.8);
+    cycle.place = mixAir(here);
     rain.apply(w, dt);
     lightnings.step(
       dt,
@@ -852,7 +852,6 @@ export async function createDemo(
     const splashed = !!lake && lake.depth > 0 && vehicle.y < world.waterLevel(vehicle.x, vehicle.z) + 0.6;
     const soak = Math.max(wetGoal, splashed ? 1 : 0);
     soaked.value += (soak - soaked.value) * Math.min(1, dt / (soak > soaked.value ? 3 : 14));
-    clock.value += dt * (0.25 + Math.min(1, w.rain));
     cycle.advance(dt);
     haze.update();
     sun.color.copy(cycle.lightColor);

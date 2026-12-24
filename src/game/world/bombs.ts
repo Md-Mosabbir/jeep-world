@@ -118,7 +118,7 @@ export function bombsAt(s: Structure, seed: number): Bomb[] {
     const at = { x: s.x + x * c + z * n, z: s.z + z * c - x * n };
     // Not inside a house.
     if (pieces.some(p => Math.hypot(p.x - at.x, p.z - at.z) < (/House|kicker/.test(p.kind) ? 6 : 2.6))) return [];
-    return { kind, ...at, up: 0, yaw: s.yaw + k };
+    return { kind, ...at, up: s.floor, yaw: s.yaw + k };
   });
 }
 

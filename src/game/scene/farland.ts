@@ -10,7 +10,7 @@
  */
 import { BufferAttribute, BufferGeometry, Mesh, Vector3, type Group, type Node } from 'three/webgpu';
 import { attribute, float, max, mix, normalWorld, positionWorld, renderGroup, step, uniform, vec3 } from 'three/tsl';
-import { mixColour } from '../world/biomes';
+import { mixColour, mixLake } from '../world/biomes';
 import { defaultMaterial, type ShadingContext } from './foliage';
 import { linear } from './palette';
 import { ROAD_HALF_WIDTH, type World } from './terrain';
@@ -46,7 +46,6 @@ export function wantedTiles(x: number, z: number, reach: number): TileSpot[] {
   return out;
 }
 
-const DIRT = linear(0xffa94e);
 const LAKE = linear(0x5bc2b9);
 
 /** Builds a tile, stopping after each row of the ground so the work can be spread out. */
@@ -76,7 +75,7 @@ export function* buildTile(world: World, { x, z, size }: TileSpot): Generator<vo
       const w = world.biomes(px, pz);
       const lake = world.lakeLevel(px, pz);
       const road = Math.abs(world.roadDistance(px, pz)) < Math.max(ROAD_HALF_WIDTH, gap / 2);
-      const c = lake !== null ? LAKE : road && size <= 256 ? DIRT : mixColour(w, v.y < 0.7 ? 'rock' : 'floor');
+      const c = lake !== null ? mixLake(w, 1) : road && size <= 256 ? mixColour(w, 'road') : mixColour(w, v.y < 0.7 ? 'rock' : 'floor');
       if (lake !== null) v.set(0, 1, 0);
       pos.set([px, (lake ?? at(0, 0)) - SINK, pz], k * 3);
       v.toArray(nor, k * 3);
