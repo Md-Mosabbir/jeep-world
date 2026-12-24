@@ -143,6 +143,17 @@ describe('a castle', () => {
     c.v.dispose();
   });
 
+  it('has nothing of the wild inside it or on its way in', () => {
+    const w = new World(1337);
+    const s = Array.from({ length: 400 }, (_, k) => w.sites.structureIn((k % 10) - 5, Math.floor(k / 10))).find(q => q?.kind === 'castle')!;
+    for (const [x, z] of [[0, 0], [15, 10], [-24, -24], [31, 31], [0, 45], [3, 60], [0, 74]] as const) {
+      const p = toWorld(s, 1, [x, 0, z]);
+      expect(w.inCastle(p[0], p[2], 78), `${x},${z}`).toBe(true);
+      expect(w.canGrow(p[0], p[2]), `${x},${z}`).toBe(false);
+    }
+    expect(w.inCastle(...(([x, , z]) => [x, z] as const)(toWorld(s, 1, [60, 0, 0])))).toBe(false);
+  });
+
   it('takes everything away with it', () => {
     const c = visit(plans[0]!);
     c.put(0, FLOOR, 14, 0);
