@@ -5,7 +5,7 @@
 import { BoxGeometry, CylinderGeometry, IcosahedronGeometry, BufferAttribute, BufferGeometry } from 'three/webgpu';
 import { axisAngle, mul, rotate, type Quat, type V3 } from '../physics/math';
 import type { Solid } from '../physics/physics-world';
-import { Builder, at, bevelledBox } from '../scene/builder';
+import { Builder, at } from '../scene/builder';
 import { hash2 } from '../scene/hash';
 import { linear } from '../scene/palette';
 import { TOWN_SOLIDS } from './solids';
@@ -57,12 +57,6 @@ export function blueprintGeometry(parts: Blueprint, town: Town | null = null): B
     }
     if (p.hidden && town) continue;
     if (p.cobbles && 'drum' in p) b.add(cobbleStones(p.drum.top, p.drum.bottom, p.drum.height, p.cobbles), at(...p.at), null);
-    // Blocks big enough to see it on have their edges cut.
-    if ('box' in p && !p.glow && Math.min(...p.box) >= 0.5) {
-      const cut = Math.min(0.28, Math.max(0.06, Math.min(...p.box) * 0.09));
-      b.add(bevelledBox(...p.box, cut, linear(p.colour), linear(p.top ?? p.colour)), at(...p.at, ...(p.turn ?? [0, 0, 0])), null);
-      continue;
-    }
     const g =
       'ball' in p
         ? new IcosahedronGeometry(1, p.fine ? 4 : 2).scale(...p.ball)
@@ -72,7 +66,6 @@ export function blueprintGeometry(parts: Blueprint, town: Town | null = null): B
     b.add(g, at(...p.at, ...(p.turn ?? [0, 0, 0])), linear(p.colour), {
       ...(p.top === undefined ? {} : { top: linear(p.top) }),
       glow: p.glow ?? 0,
-      round: 'ball' in p || ('drum' in p && p.drum.sides >= 10),
     });
   }
   return b.build(true);

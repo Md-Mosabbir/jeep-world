@@ -141,8 +141,8 @@ export class SiteField {
     smooth.setAttribute('position', new BufferAttribute(r.points, 3));
     smooth.setAttribute('color', new BufferAttribute(r.colours, 3));
     smooth.setIndex(new BufferAttribute(r.index, 1));
+    smooth.computeVertexNormals();
     const g = smooth.toNonIndexed();
-    g.computeVertexNormals();
     smooth.dispose();
     const mesh = new Mesh(g, this.roofMaterial);
     mesh.castShadow = this.shadows;
