@@ -46,7 +46,7 @@ export function plantMaterial(o: KitOptions, pool: InstancePool, spec: PlantSpec
     groundY: extra.y,
     side: DoubleSide,
     ...(solid ? { alphaNode: step(0.4, solid) as unknown as Node<'float'> } : {}),
-    ...(spec.glow ? { glowNode: o.night.mul(0.75).add(0.25).mul(spec.glow) as unknown as Node<'float'>, glowGain: 2.6 } : {}),
+    ...(spec.glow ? { glowNode: o.night.mul(0.75).add(0.25).mul(spec.glow) as unknown as Node<'float'>, glowGain: 1.7 } : {}),
   });
   // The shadow has the leaves' outline too, not that of the cards they are drawn on.
   if (solid) m.maskNode = solid.greaterThan(0.4);

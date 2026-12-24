@@ -132,6 +132,7 @@ import { Bombs } from "../effects/bombs";
 import { bombGeometry } from "../effects/bomb-shapes";
 import { Leaves } from "../effects/leaves";
 import { WindLines } from "../effects/wind-lines";
+import { mixColour } from "../world/biomes";
 import { BOMBS } from "../world/bombs";
 import { LocalWeather } from "../world/climate";
 import { sheen, type WetLook } from "./wet";
@@ -464,11 +465,12 @@ export async function createDemo(
   scene.add(sun, sun.target);
 
   // Bruno's shading needs our sun direction, our fog and a ground colour for the bounce light.
+  const groundTint = uniform(new Vector3(...linear(PALETTE.grassDark))).setGroup(renderGroup);
   const shading: ShadingContext = {
     lightDir: cycle.lightDir,
     fogFactor,
     fogColor: haze.color,
-    bounceColor: uniform(new Vector3(...linear(PALETTE.grassDark))),
+    bounceColor: groundTint,
     lightColor: cycle.light,
     shadowColor: cycle.shadow,
   };
@@ -803,7 +805,10 @@ export async function createDemo(
     }
     // The weather moves every frame (cheap), so rain and lightning never hang in the air.
     // Only keeping the drops around the jeep is a job.
-    const w = local.at(weather.advance(dt), world.biomes(vehicle.x, vehicle.z), dt);
+    const here = world.biomes(vehicle.x, vehicle.z);
+    const w = local.at(weather.advance(dt), here, dt);
+    // The ground lights things from below in its own colour.
+    groundTint.value.set(...mixColour(here, "floor")).multiplyScalar(0.8);
     rain.apply(w, dt);
     lightnings.step(
       dt,

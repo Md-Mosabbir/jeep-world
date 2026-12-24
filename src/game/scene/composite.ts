@@ -46,7 +46,7 @@ export function createComposite(inputs: CompositeInputs) {
   c = c.add(texture(inputs.bloom, u).rgb.mul(0.22));
   // Warm grade: a touch of gold in the mid-tones.
   const l = luminance(c);
-  c = mix(c, c.mul(vec3(1.05, 1.0, 0.92)), smoothstep(0.05, 0.6, l).mul(0.6));
+  c = mix(c, c.mul(vec3(1.05, 1.0, 0.92)), smoothstep(0.05, 0.6, l).mul(0.25));
   const d = length(u.sub(0.5));
   c = mix(c, c.mul(vec3(0.93, 0.86, 0.8)), smoothstep(0.45, 0.85, d).mul(0.5));
 

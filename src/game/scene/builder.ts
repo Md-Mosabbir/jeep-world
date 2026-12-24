@@ -56,11 +56,41 @@ export class Builder {
     return this;
   }
 
+  private shade(): void {
+    const { pos, col } = this;
+    let top = 0;
+    for (let i = 1; i < pos.length; i += 3) top = Math.max(top, pos[i]!);
+    const foot = Math.min(2.6, top * 0.4) || 1;
+    for (let t = 0; t < pos.length; t += 9) {
+      // Up component of the triangle's normal, times its size.
+      const e = (k: number) => pos[t + k]! - pos[t + (k % 3)]!;
+      const up = e(5) * e(6) - e(3) * e(8);
+      const size = Math.hypot(e(4) * e(8) - e(5) * e(7), up, e(3) * e(7) - e(4) * e(6)) || 1;
+      const under = up / size < -0.6 ? 0.78 : 1;
+      for (let v = 0; v < 3; v++) {
+        if (this.glow[t / 3 + v]) continue;
+        const y = pos[t + v * 3 + 1]!;
+        const low = Math.min(1, Math.max(0, y / foot));
+        const high = top > 6 ? Math.min(1, Math.max(0, y / top)) : 1;
+        const k = (0.66 + 0.34 * low * (2 - low)) * (0.92 + 0.12 * high) * under;
+        col[t + v * 3]! *= k;
+        col[t + v * 3 + 1]! *= k * (0.96 + 0.04 * low);
+        col[t + v * 3 + 2]! *= Math.min(1.05, k * (1.12 - 0.12 * low));
+      }
+    }
+  }
+
   get triangles(): number {
     return this.pos.length / 9;
   }
 
-  build(): BufferGeometry {
+  /**
+   * `shade`: darker and cooler at the foot, lighter towards the top, and dark
+   * underneath, painted into the colours. It costs nothing to draw and ties a
+   * building to the ground.
+   */
+  build(shade = false): BufferGeometry {
+    if (shade) this.shade();
     const g = new BufferGeometry();
     g.setAttribute(
       "position",
@@ -74,6 +104,51 @@ export class Builder {
     g.computeBoundingSphere();
     return g;
   }
+}
+
+/**
+ * A box with its edges cut off, `cut` metres wide. The cut edges on top are
+ * lighter: they catch the sun the way worn stone does.
+ */
+export function bevelledBox(w: number, h: number, d: number, cut: number, colour: RGB, top: RGB = colour): BufferGeometry {
+  const half = [w / 2, h / 2, d / 2] as const;
+  const pos: number[] = [];
+  const col: number[] = [];
+  const worn = (c: RGB, k: number): RGB => [c[0] + (1 - c[0]) * k, c[1] + (0.89 - c[1]) * k, c[2] + (0.76 - c[2]) * k];
+  const face = (points: [number, number, number][], out: readonly [number, number, number]) => {
+    const [a, b, c] = points as [[number, number, number], [number, number, number], [number, number, number]];
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const;
+    const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]] as const;
+    const facing = (u[1] * v[2] - u[2] * v[1]) * out[0] + (u[2] * v[0] - u[0] * v[2]) * out[1] + (u[0] * v[1] - u[1] * v[0]) * out[2];
+    const order = facing > 0 ? points : [...points].reverse();
+    const flat = Math.abs(out[0]) + Math.abs(out[1]) + Math.abs(out[2]) === 1;
+    const rgb = out[1] > 0 ? (flat ? top : worn(top, 0.22)) : flat ? colour : worn(colour, 0.08);
+    for (let i = 1; i + 1 < order.length; i++) for (const p of [order[0]!, order[i]!, order[i + 1]!]) pos.push(...p), col.push(...rgb);
+  };
+  const near = (s: number, axis: 0 | 1 | 2) => s * (half[axis] - cut);
+  for (const axis of [0, 1, 2] as const) {
+    const [b, c] = [((axis + 1) % 3) as 0 | 1 | 2, ((axis + 2) % 3) as 0 | 1 | 2];
+    const at3 = (on: number, x: number, y: number) => {
+      const p: [number, number, number] = [0, 0, 0];
+      p[axis] = on;
+      p[b] = x;
+      p[c] = y;
+      return p;
+    };
+    const dir = (x: number, y: number, z: number) => at3(x, y, z) as readonly [number, number, number];
+    for (const s of [-1, 1]) {
+      face([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => at3(s * half[axis], near(x!, b), near(y!, c))), dir(s, 0, 0));
+      // The four edges that run along this axis.
+      for (const q of [-1, 1])
+        face([at3(near(-1, axis), s * half[b], near(q, c)), at3(near(1, axis), s * half[b], near(q, c)), at3(near(1, axis), near(s, b), q * half[c]), at3(near(-1, axis), near(s, b), q * half[c])], dir(0, s, q));
+    }
+  }
+  for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1])
+    face([[x * half[0], near(y, 1), near(z, 2)], [near(x, 0), y * half[1], near(z, 2)], [near(x, 0), near(y, 1), z * half[2]]], [x, y, z]);
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
+  return g;
 }
 
 const _q = new Quaternion();

@@ -11,6 +11,12 @@ import { webGPUAdapterKind } from './scene/stage';
 
 /** Time for jobs in each frame, leaving the rest of 16.7 ms to the physics and the browser. */
 export const BUDGET_MS = 9;
+/**
+ * What the other jobs may always share, however long drawing takes. With a fixed budget, a slow
+ * computer spends it all on drawing, and the grass and the minimap then move twice a second.
+ */
+const SHARE_MS = 4;
+export const budgetFor = (drawMs: number) => Math.max(BUDGET_MS, drawMs + SHARE_MS);
 const ADAPTER_TIMEOUT_MS = 6000;
 const SCENE_TIMEOUT_MS = 30000;
 
@@ -134,6 +140,7 @@ export async function startScene(canvas: HTMLCanvasElement, opts: StartOptions):
     const began = performance.now();
     try {
       demo.advance();
+      kit.budgetMs = budgetFor(kit.core.getJob('draw')?.costEstMs ?? 0);
       kit.tick();
       opts.onFrame?.();
       failures = 0;

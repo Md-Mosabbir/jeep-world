@@ -9,6 +9,7 @@ import type { World } from '../scene/terrain';
 import { AIR, TurnCounter, airSpin, isTurning, type AirSticks } from '../abilities/air-control';
 import { BoostMeter } from '../abilities/boost';
 import { Dance } from '../abilities/dance';
+import { Dodge } from '../abilities/dodge';
 import { Drift } from '../abilities/drift';
 import { add, axisAngle, blend, clamp, clamp1, cross, dot, flatten, length, mul, normalize, rotate, type Quat, type V3 } from '../physics/math';
 import { GRAVITY, PhysicsWorld, STEP } from '../physics/physics-world';
@@ -58,6 +59,12 @@ const UP: V3 = [0, 1, 0];
 const v3 = (v: { x: number; y: number; z: number }): V3 => [v.x, v.y, v.z];
 const xyz = (v: V3) => ({ x: v[0], y: v[1], z: v[2] });
 
+/** Where the sticks point. On a phone the pitch stick counts, and the pedals when it is let go. */
+const aimOf = (i: DriveInput) => ({
+  ahead: Math.abs(i.pitch ?? 0) > 0.3 ? i.pitch! : i.throttle,
+  left: clamp1(i.steer + (i.roll ?? 0)),
+});
+
 export interface Pose {
   position: V3;
   quaternion: Quat;
@@ -98,6 +105,7 @@ export class Vehicle {
   readonly boost = new BoostMeter();
   readonly drift = new Drift();
   readonly dance = new Dance();
+  readonly dodge = new Dodge();
   readonly physics: PhysicsWorld;
 
   private readonly body: RAPIER.RigidBody;
@@ -175,6 +183,7 @@ export class Vehicle {
     this.speed = this.airTime = this.lying = this.righting = 0;
     this.airborne = false;
     this.dance.stop();
+    this.dodge.reset();
     this.before = this.after = p;
     this.show(0);
   }
@@ -293,6 +302,7 @@ export class Vehicle {
       if (wasUp) this.land(up[1]);
       this.latched = input.throttle > 0.3;
     } else this.airTime += dt;
+    this.dodge.step(dt, down >= 3);
 
     const spinning = this.airborne && this.spin > AIR.spinning;
     // On the ground boost needs the wheels rolling forward; in the air it only needs the button.
@@ -302,7 +312,7 @@ export class Vehicle {
     const touching = this.hullTouching();
     if (down > 0) this.drive(input, up, down, dt);
     else this.fly(input, side, up, nose, touching, dt);
-    this.jump(input, up, down > 0 || touching);
+    this.jump(input, up, nose, down > 0 || touching);
     this.selfRight(up, down > 0, touching, dt);
 
     this.physics.rapier.step();
@@ -380,7 +390,7 @@ export class Vehicle {
     const rolling = !!(input.drift || input.combo);
     const sticks: AirSticks = this.airControl
       ? {
-          pitch: clamp1(input.pitch ?? (this.latched ? 0 : input.throttle)),
+          pitch: this.dodge.locked ? 0 : clamp1(input.pitch ?? (this.latched ? 0 : input.throttle)),
           yaw: rolling ? 0 : steer,
           // Rolling left drops the left (+x) side: a negative turn about the nose.
           roll: -clamp1((input.roll ?? 0) + (rolling ? steer : 0)),
@@ -388,14 +398,23 @@ export class Vehicle {
       : { pitch: 0, yaw: 0, roll: 0 };
     if (isTurning(sticks)) this.steered = true;
     let w = v3(this.body.angvel());
-    const spin = airSpin([dot(w, side), dot(w, up), dot(w, nose)], sticks, dt);
+    const own: V3 = [dot(w, side), dot(w, up), dot(w, nose)];
+    const spin = this.dodge.flipping ? this.dodge.turn(own, aimOf(input).ahead, dt) : airSpin(own, sticks, dt);
     w = add(add(add([0, 0, 0], side, spin[0]), up, spin[1]), nose, spin[2]);
     // A plain jump, with no steering, comes down on its wheels.
-    if (!this.steered) w = add(add(w, cross(up, UP), 7 * dt), w, -1.5 * dt);
+    if (!this.steered && !this.dodge.flipping) {
+      // A flip is caught as it comes round, so it lands on its wheels too.
+      const [pull, hold] = this.dodge.locked ? (up[1] > -0.2 ? [45, 12] : [0, 0]) : [7, 1.5];
+      w = add(add(w, cross(up, UP), pull * dt), w, -hold * dt);
+    }
     this.body.setAngvel(xyz(w), true);
     const done = this.turns.step(spin, dt);
     this.barrelRolls += done;
     this.turnsThisJump += done;
+
+    const v0 = v3(this.body.linvel());
+    const climb = this.dodge.float(v0[1], dt);
+    if (climb !== v0[1]) this.body.setLinvel({ x: v0[0], y: climb, z: v0[2] }, true);
 
     if (this.boosting) {
       let v = add(v3(this.body.linvel()), nose, BOOST_AIR * dt);
@@ -414,12 +433,31 @@ export class Vehicle {
     this.turns.reset();
   }
 
-  private jump(input: DriveInput, up: V3, canPush: boolean): void {
+  private jump(input: DriveInput, up: V3, nose: V3, canPush: boolean): void {
     const pressed = !!input.jump && !this.jumpHeld;
     this.jumpHeld = !!input.jump;
-    if (!pressed || !canPush) return;
-    if (up[1] < 0.4) this.flip(up);
-    else this.body.setLinvel(xyz(add(v3(this.body.linvel()), up, JUMP_SPEED)), true);
+    if (!pressed) return;
+    if (!canPush) return this.jumpAgain(input, up, nose);
+    if (up[1] < 0.4) return this.flip(up);
+    this.dodge.jumped();
+    this.body.setLinvel(xyz(add(v3(this.body.linvel()), up, JUMP_SPEED)), true);
+  }
+
+  /** In the air: a second hop, or a flip the way the sticks point. */
+  private jumpAgain(input: DriveInput, up: V3, nose: V3): void {
+    if (!this.dodge.ready || this.righting > 0) return;
+    const flat = normalize(Math.abs(nose[1]) < 0.95 ? [nose[0], 0, nose[2]] : [this.forwardX, 0, this.forwardZ]);
+    const left = cross(UP, flat);
+    const before = v3(this.body.linvel());
+    const kick = this.dodge.use(aimOf(input), dot(before, flat));
+    let v = add(add(add(before, up, kick.up), flat, kick.ahead), left, kick.left);
+    // It never goes past what boost can reach.
+    const top = Math.max(MAX_BOOST_SPEED, length(before));
+    if (length(v) > top) v = v.map(c => (c * top) / length(v)) as V3;
+    this.body.setLinvel(xyz(v), true);
+    // Whatever is held now belongs to the flip.
+    this.latched = true;
+    this.steered = false;
   }
 
   /** Stuck on its side or roof: after a moment it hops and turns itself over. */

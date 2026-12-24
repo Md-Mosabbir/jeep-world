@@ -897,7 +897,7 @@ interface KindSpec {
   glowAtNight?: boolean;
   /** Its glowing parts shine a little by day too, brighter at night (the glowing flowers). */
   glowAlways?: boolean;
-  /** How much brighter than lit a glowing face gets (default 1.8). */
+  /** How much brighter than lit a glowing face gets (default 1.5). */
   glowGain?: number;
   shadows?: boolean;
 }
@@ -959,7 +959,7 @@ const KINDS: Record<KitKind, KindSpec> = {
     geometry: lanternsGeometry,
     perChunk: 0.4,
     glowAtNight: true,
-    glowGain: 2.6,
+    glowGain: 1.8,
     shadows: true,
   },
   stand: { geometry: (town) => (town ? blueprintGeometry(MARKET, town) : standGeometry()), perChunk: 0.4, shadows: true },
@@ -973,7 +973,7 @@ const KINDS: Record<KitKind, KindSpec> = {
     geometry: lighthouseGeometry,
     perChunk: 0.3,
     glowAtNight: true,
-    glowGain: 4,
+    glowGain: 3,
     shadows: true,
   },
   ramp: {

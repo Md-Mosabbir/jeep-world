@@ -71,16 +71,21 @@ const kit = createScheduler({ budgetMs: 9, policy: 'priority-aging' });
 kit.submit({ name, priority, run });
 ```
 
-Every frame the scheduler runs what fits in 9 ms, most important first. The ground under the wheels comes before the minimap. A job that keeps missing its turn moves up the queue, so none waits forever. The picture itself is drawn every frame, and so is anything that would look frozen if it waited, such as falling rain.
+Every frame the scheduler runs what fits in 9 ms, most important first. On a computer so slow that drawing alone takes that long, the other jobs still get 4 ms. The ground under the wheels comes before the minimap. A job that keeps missing its turn moves up the queue, so none waits forever. The picture itself is drawn every frame, and so is anything that would look frozen if it waited, such as falling rain.
 
-What we got from it, measured with and without the scheduler on the same drive:
+What it does for the frame rate, measured on the same drive with and without it:
 
-| | Every job, every frame | With Frameslice |
+| Late frames | Every job, every frame | With Frameslice |
 | --- | --- | --- |
-| Time in jobs per frame | 10.7 ms | 7.3 ms (32% less) |
-| The same on a processor slowed down 3 times | 48 ms | 24 ms (half) |
+| Full-speed processor | 0.5% | 0.6% |
+| Processor slowed down 3 times | 66% | 3 to 9% |
+| Processor slowed down 6 times | 99.6% | 24% |
 
-These are means of two 9 to 11 second runs each way, in headless Chromium on a cloud machine with no graphics card, with the draw calls turned off so that only the game's own work counts. On the full-speed processor both ran at 60 fps. On the slowed one the frame rate varied too much between runs to compare. Your numbers will differ: press I in the game to see them.
+So on a fast computer it changes nothing: everything fits in the frame anyway. It is there for slow laptops and phones, where the picture stays smooth and the grass, the glow and the minimap are updated less often instead. The scheduler itself takes about 0.006 ms a frame.
+
+A few lines of our own that ran the small jobs every 12th frame came close (12 to 14% late at 3 times slower), so the gain over careful hand-tuning is modest. The kit's governor, which switches policies by itself, is off: it made no reliable difference here.
+
+These are short runs in headless Chromium on a cloud machine with no graphics card, with the draw calls turned off so that only the game's own work counts. They say nothing about games held back by the graphics card. Press I in the game to see your own numbers.
 
 It also helped in ways a table doesn't show:
 

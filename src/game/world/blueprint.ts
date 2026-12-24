@@ -5,7 +5,7 @@
 import { BoxGeometry, CylinderGeometry, type BufferGeometry } from 'three/webgpu';
 import { axisAngle, mul, rotate, type Quat, type V3 } from '../physics/math';
 import type { Solid } from '../physics/physics-world';
-import { Builder, at } from '../scene/builder';
+import { Builder, at, bevelledBox } from '../scene/builder';
 import { linear } from '../scene/palette';
 import { painted, type Paint, type Town, type TownPiece } from '../scene/town';
 
@@ -50,6 +50,12 @@ export function blueprintGeometry(parts: Blueprint, town: Town | null = null): B
       continue;
     }
     if (p.hidden && town) continue;
+    // Blocks big enough to see it on have their edges cut.
+    if ('box' in p && !p.glow && Math.min(...p.box) >= 0.5) {
+      const cut = Math.min(0.28, Math.max(0.06, Math.min(...p.box) * 0.09));
+      b.add(bevelledBox(...p.box, cut, linear(p.colour), linear(p.top ?? p.colour)), at(...p.at, ...(p.turn ?? [0, 0, 0])), null);
+      continue;
+    }
     const g =
       'box' in p
         ? new BoxGeometry(...p.box)
@@ -59,7 +65,7 @@ export function blueprintGeometry(parts: Blueprint, town: Town | null = null): B
       glow: p.glow ?? 0,
     });
   }
-  return b.build();
+  return b.build(true);
 }
 
 const turnOf = ([x, y, z]: V3): Quat =>

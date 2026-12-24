@@ -69,6 +69,7 @@ import {
   float,
   frontFacing,
   instancedBufferAttribute,
+  luminance,
   max,
   mix,
   normalLocal,
@@ -277,7 +278,7 @@ export interface DefaultMaterialParams {
   side?: typeof FrontSide | typeof DoubleSide;
   /** Ours: 0..1, how much of the base colour shines through unlit (lamps, embers, signs at night). */
   glowNode?: Node<"float">;
-  /** How much brighter than its base colour a glowing face is (default 1.8). */
+  /** How bright a glowing face is, whatever its colour (default 1.5). Above 1 the bloom picks it up. */
   glowGain?: number;
   /** Ours: a last layer over the lit colour, before the fog (water on the jeep and in the ruts). */
   finish?: (lit: Node<"vec3">, normal: Node<"vec3">) => Node<"vec3">;
@@ -352,9 +353,9 @@ export function defaultMaterial(
         max(core, drop, p.shadowNode ?? float(0)).clamp(0, 1),
       ),
     );
-    // Glow (ours): lamps and embers keep their colour, brighter than lit, so the bloom picks them up.
+    // Glow: divided by its brightness as in his emissive materials, so red shines as much as yellow.
     if (p.glowNode)
-      out.assign(mix(out, base.mul(p.glowGain ?? 1.8), p.glowNode.clamp(0, 1)));
+      out.assign(mix(out, base.div(luminance(base).max(0.35)).mul(p.glowGain ?? 1.5), p.glowNode.clamp(0, 1)));
     if (p.finish) out.assign(p.finish(out as unknown as Node<"vec3">, n as unknown as Node<"vec3">));
     // Fog (ours).
     out.assign(mix(out, ctx.fogColor, ctx.fogFactor));
