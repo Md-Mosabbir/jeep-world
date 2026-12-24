@@ -104,12 +104,12 @@ export function* trapSteps(plan: CastlePlan): Generator<void, TrapShapes> {
     },
     fire: () => m.in(0, 0, 0, 0, () => {
       // Along +z, one metre long before it is stretched.
-      const ring = (z: number, r: number): V3[] => Array.from({ length: 11 }, (_, i) => [Math.sin((i / 10) * Math.PI * 2) * r, Math.cos((i / 10) * Math.PI * 2) * r, z]);
+      const ring = (z: number, r: number): V3[] => Array.from({ length: 17 }, (_, i) => [Math.sin((i / 16) * Math.PI * 2) * r, Math.cos((i / 16) * Math.PI * 2) * r, z]);
       const rows = [[0, 0.14], [0.08, 0.26], [0.2, 0.44], [0.35, 0.58], [0.5, 0.68], [0.65, 0.72], [0.8, 0.66], [0.92, 0.44], [1, 0.05]] as const;
       for (let k = 0; k + 1 < rows.length; k++) {
         const [[z0, r0], [z1, r1]] = [rows[k]!, rows[k + 1]!];
         const [a, b] = [ring(z0, r0), ring(z1, r1)];
-        for (let i = 0; i < 10; i++) m.face([a[i]!, a[i + 1]!, b[i + 1]!, b[i]!], [a[i]![0], a[i]![1] + 0.001, 0], { colour: 0xffa034, stuff: 'fire' }, p => [(i / 10) * 1.6, p[2] * 3.6], p => p[2]);
+        for (let i = 0; i < 16; i++) m.face([a[i]!, a[i + 1]!, b[i + 1]!, b[i]!], [a, a, b, b].map((q, k) => (k === 1 || k === 2 ? q[i + 1]! : q[i]!)).map(([x, y]): V3 => [x, y + 0.001, 0]) as [V3, V3, V3, V3], { colour: 0xffa034, stuff: 'fire' }, p => [(i / 16) * 1.6, p[2] * 3.6], p => p[2]);
       }
     }),
     lift: () => {
