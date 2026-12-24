@@ -98,7 +98,7 @@ export class SolidField {
   private wake(e: Entry): void {
     if (e.collider) return;
     const desc = shape(e.solid);
-    if (desc) e.collider = this.rapier.createCollider(desc.setCollisionGroups(LAYERS.solid));
+    if (desc) e.collider = this.rapier.createCollider(desc.setCollisionGroups(isThin(e.solid) ? LAYERS.thin : LAYERS.solid));
   }
 
   private rest(e: Entry): void {
@@ -120,6 +120,15 @@ function shape(s: Solid): RAPIER.ColliderDesc | null {
   desc.setTranslation(...s.at).setFriction(0.5);
   if (s.kind !== 'mesh' && s.turn) desc.setRotation({ x: s.turn[0], y: s.turn[1], z: s.turn[2], w: s.turn[3] });
   return desc;
+}
+
+/** Less than this from its middle to its side, a wheel can't stand on it (m). */
+const THIN = 0.15;
+function isThin(s: Solid): boolean {
+  if (s.kind !== 'box' && s.kind !== 'post') return false;
+  // Only what stands upright: a plank that lies or leans can be driven over.
+  if (s.turn && Math.abs(s.turn[0]) + Math.abs(s.turn[2]) > 0.01) return false;
+  return (s.kind === 'post' ? s.radius : Math.min(s.half[0], s.half[2])) < THIN;
 }
 
 /** How far it reaches from its middle, in any direction. */

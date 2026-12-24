@@ -577,6 +577,27 @@ export class Grass {
     return true;
   }
 
+  /** Sets the grass that already stands on a square of ground (from its corner, `side` metres wide) at its height now. */
+  restand(x: number, z: number, side: number): void {
+    const { block, cell, data: d } = this;
+    for (let j = Math.max(this.wz0, Math.floor(z / block)); j * block < z + side; j++) {
+      if (j >= this.wz0 + HALF) break;
+      for (let i = Math.max(this.wx0, Math.floor(x / block)); i * block < x + side; i++) {
+        if (i >= this.wx0 + HALF) break;
+        const b = wrapBlock(j) * HALF + wrapBlock(i);
+        if (this.heldX[b] !== i || this.heldZ[b] !== j) continue;
+        for (let k = 0; k < 4; k++) {
+          const [di, dj] = [k & 1, k >> 1];
+          const h = this.ground.height((i * 2 + di + 0.5) * cell, (j * 2 + dj + 0.5) * cell);
+          const t = (wrapBlock(j) * 2 + dj) * MAP + wrapBlock(i) * 2 + di;
+          d[t * 4] = DataUtils.toHalfFloat(Math.floor(h));
+          d[t * 4 + 2] = DataUtils.toHalfFloat(h - Math.floor(h));
+        }
+        this.uploadPending = true;
+      }
+    }
+  }
+
   /** Uploads the ground map if any cell changed. */
   flush(): void {
     if (!this.uploadPending) return;
@@ -655,6 +676,13 @@ export class GrassRings {
     this.near.layout(Infinity, ms);
     const left = end - performance.now();
     if (left > 0) this.far.layout(Infinity, left);
+    this.flush();
+  }
+
+  /** The ground on this square is drawn differently now. */
+  restand(x: number, z: number, side: number): void {
+    this.near.restand(x, z, side);
+    this.far.restand(x, z, side);
     this.flush();
   }
 

@@ -1462,6 +1462,8 @@ const MEADOW_ONLY = new Set<KitKind>(["hay", "log", "stump", "windmill"]);
 export function planKit(world: World, cx: number, cz: number, size: number, density: number): Placement[] {
   return planEverything(world, cx, cz, size, density)
     .filter((p) => !MEADOW_ONLY.has(p.kind) || world.biome(p.x, p.z) === "meadow")
+    // No fence runs along a steep bank.
+    .filter((p) => p.kind !== "fence" || world.normalY(p.x, p.z) > 0.8)
     .flatMap((p) => settle(world, p, size) ?? [])
     // Where two would share a spot, the first one has it.
     .filter((p, i, all) => !takenBy([p]).some((t) => isTaken(takenBy(all.slice(0, i)), t.x, t.z, t.room)));

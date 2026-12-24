@@ -56,6 +56,13 @@ const MAX_BLAST_UP = 19;
 const FLIP_DELAY = 1.3;
 const FLIP_KICK = 5.5;
 
+/** After hitting something upright the tyres hold this share as firmly for a moment (s), so it slips off a trunk. */
+const LOOSE = 0.2;
+const LOOSE_FOR = 0.25;
+/** The most such a hit lifts it (m/s) and spins it (rad/s). */
+const HIT_LIFT = 1.5;
+const HIT_SPIN = 2.5;
+
 const UP: V3 = [0, 1, 0];
 const v3 = (v: { x: number; y: number; z: number }): V3 => [v.x, v.y, v.z];
 const xyz = (v: V3) => ({ x: v[0], y: v[1], z: v[2] });
@@ -119,6 +126,9 @@ export class Vehicle {
   private before: Pose = { position: [0, 0, 0], quaternion: [0, 0, 0, 1] };
   private after: Pose = this.before;
   private acc = 0;
+  /** A shell touches something, and how long since it hit something upright. */
+  private touching = false;
+  private sinceHit = Infinity;
   private lying = 0;
   private righting = 0;
   private jumpHeld = false;
@@ -195,7 +205,8 @@ export class Vehicle {
     this.physics.focus(p.position[0], p.position[2]);
     this.velocity = [0, 0, 0];
     this.speed = this.airTime = this.lying = this.righting = 0;
-    this.airborne = false;
+    this.airborne = this.touching = false;
+    this.sinceHit = Infinity;
     this.dance.stop();
     this.dodge.reset();
     this.before = this.after = p;
@@ -296,7 +307,7 @@ export class Vehicle {
       this.wheels.setWheelSuspensionRestLength(i, SUSPENSION_REST + PRELOAD + l);
       this.wheels.setWheelSuspensionRelaxation(i, this.dance.pushing(i) ? RELAX_DANCING : RELAX);
     });
-    this.wheels.updateVehicle(dt);
+    this.wheels.updateVehicle(dt, undefined, LAYERS.wheels);
     let down = 0;
     for (let i = 0; i < WHEELS.length; i++) {
       this.contact[i] = this.wheels.wheelIsInContact(i);
@@ -323,13 +334,15 @@ export class Vehicle {
     this.boosting = this.boost.step(dt, !!input.boost && (this.airborne || input.throttle >= 0), this.airborne, spinning);
     this.drift.step(dt, !!input.drift);
 
-    const touching = this.hullTouching();
+    const { touching } = this;
     if (down > 0) this.drive(input, up, down, dt);
     else this.fly(input, side, up, nose, touching, dt);
     this.jump(input, up, nose, down > 0 || touching);
-    this.selfRight(up, down > 0, touching, dt);
+    this.selfRight(up, down, touching, input.throttle, dt);
 
+    const before = { lift: this.body.linvel().y, spin: this.spin };
     this.physics.rapier.step();
+    this.feel(before);
     this.velocity = v3(this.body.linvel());
     this.keepInWorld();
     this.after = { position: v3(this.body.translation()), quaternion: this.pose().rotation };
@@ -368,7 +381,8 @@ export class Vehicle {
     v = add(v, nose, a * hold * dt);
 
     // The tyres cancel the sideways slide; in a drift they let most of it through.
-    const cut = across * (1 - Math.exp(-GRIP * this.drift.grip * hold * dt));
+    const loose = this.sinceHit < LOOSE_FOR ? LOOSE : 1;
+    const cut = across * (1 - Math.exp(-GRIP * this.drift.grip * loose * hold * dt));
     v = add(v, side, -cut);
     this.body.setLinvel(xyz(v), true);
 
@@ -382,7 +396,7 @@ export class Vehicle {
     let w = v3(this.body.angvel());
     const yaw = dot(w, n);
     const follow = TURN_GRIP + (TURN_SLIDE - TURN_GRIP) * this.drift.amount;
-    const yawNext = yaw + (turn - yaw) * Math.min(1, follow * hold * dt);
+    const yawNext = yaw + (turn - yaw) * Math.min(1, follow * loose * hold * dt);
     // Hold the body to the slope, so steep banks are climbed and not flipped over.
     // Dancing, it is held to the lean of its springs instead.
     const [ahead, left] = this.dance.lean;
@@ -474,10 +488,13 @@ export class Vehicle {
     this.steered = false;
   }
 
-  /** Stuck on its side or roof: after a moment it hops and turns itself over. */
-  private selfRight(up: V3, wheelsDown: boolean, touching: boolean, dt: number): void {
-    this.lying = touching && (up[1] < 0.4 || !wheelsDown) ? this.lying + dt : 0;
-    if (this.lying > FLIP_DELAY) this.flip(up);
+  /** Stuck on its side or roof, or hung up on a fence: after a moment it hops and turns itself over. */
+  private selfRight(up: V3, wheelsDown: number, touching: boolean, throttle: number, dt: number): void {
+    const hungUp = wheelsDown < 3 && throttle !== 0 && length(this.velocity) < 1;
+    // Rocking to and fro lifts it off for a step or two, so that only counts down.
+    if (touching && (up[1] < 0.4 || !wheelsDown || hungUp)) this.lying += dt;
+    else this.lying = Math.max(0, this.lying - (wheelsDown > 2 && up[1] > 0.4 ? FLIP_DELAY : dt));
+    if (this.lying > FLIP_DELAY) this.flip(up, throttle < 0 ? -1 : 1);
     if (this.righting <= 0) return;
     this.righting -= dt;
     let axis = cross(up, UP);
@@ -488,9 +505,11 @@ export class Vehicle {
     if (up[1] > 0.95) this.righting = 0;
   }
 
-  private flip(up: V3): void {
+  private flip(up: V3, way = 1): void {
     const v = v3(this.body.linvel());
-    this.body.setLinvel({ x: v[0] * 0.3, y: Math.max(v[1], 0) + FLIP_KICK, z: v[2] * 0.3 }, true);
+    // Upright but hung up on something: hop forward off it, or it would land there again.
+    const off = up[1] < 0.4 ? 0 : 3 * way;
+    this.body.setLinvel({ x: v[0] * 0.3 + Math.sin(this.heading) * off, y: Math.max(v[1], 0) + FLIP_KICK, z: v[2] * 0.3 + Math.cos(this.heading) * off }, true);
     this.lying = 0;
     this.righting = 1.4;
     if (up[1] < 0.4) this.flips++;
@@ -503,15 +522,27 @@ export class Vehicle {
     else if (p[1] < this.world.height(p[0], p[2]) - 1.5) this.placeAt(p[0], p[2], this.heading);
   }
 
-  private hullTouching(): boolean {
+  /** What the shells touched in the last step. A trunk or a rock stops the jeep, but never throws it into the air. */
+  private feel(before: { lift: number; spin: number }): void {
+    const { rapier } = this.physics;
+    this.touching = false;
     let hit = false;
     for (const shell of [this.hull, this.bumper])
-      this.physics.rapier.contactPairsWith(shell, other => {
-        this.physics.rapier.contactPair(shell, other, m => {
-          if (m.numContacts() > 0) hit = true;
+      rapier.contactPairsWith(shell, other => {
+        rapier.contactPair(shell, other, m => {
+          if (m.numContacts() === 0) return;
+          this.touching = true;
+          if (shell === this.bumper && Math.abs(m.normal().y) < 0.8) hit = true;
         });
       });
-    return hit;
+    this.sinceHit = hit ? 0 : this.sinceHit + STEP;
+    if (!hit) return;
+    const v = v3(this.body.linvel());
+    const lift = Math.max(before.lift, HIT_LIFT);
+    if (v[1] > lift) this.body.setLinvel({ x: v[0], y: lift, z: v[2] }, true);
+    const w = v3(this.body.angvel());
+    const spin = Math.max(before.spin, HIT_SPIN);
+    if (length(w) > spin) this.body.setAngvel(xyz(w.map(c => (c * spin) / length(w)) as V3), true);
   }
 
   private groundNormal(fallback: V3): V3 {

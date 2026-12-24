@@ -4,6 +4,10 @@
  * ones wait in a build queue, nearest first, and the "terrain" job builds a
  * few per run (heights, normals and colours on the CPU, then one upload).
  * Chunks that fall behind are dropped at once and their GPU buffers freed.
+ *
+ * Around the jeep the ground is drawn with the very squares its wheels roll on
+ * (physics/physics-world.ts), further off with the coarser ones of the quality
+ * level. A strip hangs down from every edge, so no gap shows between the two.
  */
 import {
   BufferAttribute,
@@ -13,10 +17,15 @@ import {
   type Material,
 } from "three/webgpu";
 import { mixColour, mixLake } from "../world/biomes";
+import { GROUND_SQUARE } from "../physics/physics-world";
 import { linear, mixRgb } from "./palette";
 import { LAKE_CELL, isGrassy, type Lake, type World } from "./terrain";
 
 export const CHUNK_SIZE = 64;
+/** Squares per chunk side that match the ground of the physics. */
+export const NEAR_SEGMENTS = CHUNK_SIZE / GROUND_SQUARE;
+/** How far the strips at the edges hang down (m). */
+const SKIRT = 3;
 
 export interface Chunk {
   cx: number;
@@ -45,8 +54,9 @@ export function buildChunkGeometry(
   cx: number,
   cz: number,
   segments: number,
+  skirt = false,
 ): BufferGeometry {
-  const steps = chunkSteps(world, cx, cz, segments);
+  const steps = chunkSteps(world, cx, cz, segments, skirt);
   let s = steps.next();
   while (!s.done) s = steps.next();
   return s.value;
@@ -58,8 +68,10 @@ function* chunkSteps(
   cx: number,
   cz: number,
   segments: number,
+  skirt = false,
 ): Generator<void, BufferGeometry> {
   const n = segments + 1;
+  const all = n * n + (skirt ? 4 * n : 0);
   const step = CHUNK_SIZE / segments;
   const x0 = cx * CHUNK_SIZE;
   const z0 = cz * CHUNK_SIZE;
@@ -89,12 +101,12 @@ function* chunkSteps(
   /** Water depth at each vertex (level - ground), and which lake's level, when lakes is not empty. */
   const wdepth = lakes.length ? new Float32Array(n * n).fill(-99) : null;
   const wlevel = lakes.length ? new Float32Array(n * n) : null;
-  const pos = new Float32Array(n * n * 3);
-  const nor = new Float32Array(n * n * 3);
-  const col = new Float32Array(n * n * 3);
+  const pos = new Float32Array(all * 3);
+  const nor = new Float32Array(all * 3);
+  const col = new Float32Array(all * 3);
   // How deep in shade the floor under the blades is, 0..1 (his terrain data's green channel). His shade
   // leans purple, which suits the meadow's grass; paler lands get only a touch of it.
-  const grs = new Float32Array(n * n);
+  const grs = new Float32Array(all);
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
       const k = j * n + i;
@@ -160,7 +172,7 @@ function* chunkSteps(
     }
     yield;
   }
-  const idx = new Uint16Array(segments * segments * 6);
+  const idx = new Uint16Array((segments * segments + (skirt ? 4 * segments : 0)) * 6);
   let o = 0;
   for (let j = 0; j < segments; j++) {
     for (let i = 0; i < segments; i++) {
@@ -168,8 +180,7 @@ function* chunkSteps(
       const b = a + 1;
       const c = a + n;
       const d = c + 1;
-      // Alternate the diagonal so the low-poly facets do not all lean one way.
-      if ((i + j) % 2 === 0) {
+      if (leansBack(segments, i, j)) {
         idx.set([a, c, b, b, c, d], o);
       } else {
         idx.set([a, c, d, a, d, b], o);
@@ -177,19 +188,51 @@ function* chunkSteps(
       o += 6;
     }
   }
+  if (skirt) {
+    // The corners along each side again, further down, going round so that each strip faces outwards.
+    const last = segments;
+    const sides = [
+      (k: number) => k,
+      (k: number) => k * n + last,
+      (k: number) => last * n + (last - k),
+      (k: number) => (last - k) * n,
+    ];
+    sides.forEach((corner, s) => {
+      const from = n * n + s * n;
+      for (let k = 0; k < n; k++) {
+        const a = corner(k);
+        const low = from + k;
+        for (const list of [pos, nor, col]) list.copyWithin(low * 3, a * 3, a * 3 + 3);
+        pos[low * 3 + 1]! -= SKIRT;
+        grs[low] = grs[a]!;
+        if (k === last) continue;
+        const b = corner(k + 1);
+        idx.set([a, b, low, b, low + 1, low], o);
+        o += 6;
+      }
+    });
+  }
   const g = new BufferGeometry();
+  g.userData.segments = segments;
   g.setAttribute("position", new BufferAttribute(pos, 3));
   g.setAttribute("normal", new BufferAttribute(nor, 3));
   g.setAttribute("color", new BufferAttribute(col, 3));
   g.setAttribute("grass", new BufferAttribute(grs, 1));
   // Snow cover, 0..1 per vertex, written later by the seasons job (see snow.ts).
-  g.setAttribute("snow", new BufferAttribute(new Float32Array(n * n), 1));
+  g.setAttribute("snow", new BufferAttribute(new Float32Array(all), 1));
   g.setIndex(new BufferAttribute(idx, 1));
   g.computeBoundingSphere();
   g.userData.water =
     wdepth && wlevel ? buildWaterGeometry(pos, wdepth, wlevel, segments) : null;
   return g;
 }
+
+/**
+ * Which way a square is cut into two triangles. The physics always cuts from +x
+ * to +z, so near ground does too; coarse squares take turns, so that the
+ * low-poly facets do not all lean one way.
+ */
+const leansBack = (segments: number, i: number, j: number) => segments === NEAR_SEGMENTS || (i + j) % 2 === 0;
 
 /**
  * The lake surface over one chunk: the chunk's own grid at the lake's level,
@@ -257,6 +300,8 @@ export class ChunkField {
   onDrop: ((c: Chunk) => void) | null = null;
   /** Called when a chunk's mesh is built, so the snow on it can match the season from the start. */
   onBuild: ((c: Chunk) => void) | null = null;
+  /** Called when a chunk that was there already is drawn finer or coarser. */
+  onSwap: ((c: Chunk) => void) | null = null;
   /** Lake surfaces, drawn as a child of the chunk that holds them. */
   waterMaterial: Material | null = null;
   /** Extra load for the scheduler demo: build each chunk's geometry this many
@@ -269,6 +314,8 @@ export class ChunkField {
     private readonly material: Material,
     public radius: number,
     public segments: number,
+    /** Squares per side for the chunk under the jeep and those round it. */
+    private readonly near = segments,
   ) {
     this.maxRadius = radius;
   }
@@ -322,8 +369,18 @@ export class ChunkField {
     this.queue = this.queue.filter(
       (c) => this.chunks.get(c.key) === c && !c.mesh,
     );
+    if (this.near !== this.segments)
+      for (const c of this.chunks.values())
+        if (c.mesh && c !== this.work?.chunk && c.mesh.geometry.userData.segments !== this.wanted(c)) this.queue.push(c);
     if (this.work && this.chunks.get(this.work.chunk.key) !== this.work.chunk) this.work = null;
     this.queue.sort((a, b) => this.dist2(a) - this.dist2(b));
+  }
+
+  /** Squares per side a chunk should have now. A fine one stays fine for one chunk more, so driving to and fro builds nothing. */
+  private wanted(c: Chunk): number {
+    const away = Math.max(Math.abs(c.cx - this.fx), Math.abs(c.cz - this.fz));
+    const fine = c.mesh?.geometry.userData.segments === this.near;
+    return away <= (fine ? 2 : 1) ? this.near : this.segments;
   }
 
   private dist2(c: Chunk): number {
@@ -332,23 +389,25 @@ export class ChunkField {
 
   private drop(c: Chunk): void {
     this.chunks.delete(c.key);
-    if (c.mesh) {
-      this.group.remove(c.mesh);
-      c.mesh.geometry.dispose();
-      for (const child of [...c.mesh.children]) {
-        const wm = child as Mesh;
-        wm.geometry.dispose();
-        wm.dispatchEvent({ type: "dispose" });
-        c.mesh.remove(wm);
-      }
-      // The renderer keeps per-object state (uniform buffers, bindings) for
-      // every pass that drew this mesh until the object itself says it is
-      // disposed. Without this the GPU buffer count grows with every chunk.
-      c.mesh.dispatchEvent({ type: "dispose" });
-      c.mesh = null;
-    }
+    if (c.mesh) this.discard(c.mesh);
+    c.mesh = null;
     this.onDrop?.(c);
     this.dropped++;
+  }
+
+  private discard(mesh: Mesh): void {
+    this.group.remove(mesh);
+    mesh.geometry.dispose();
+    for (const child of [...mesh.children]) {
+      const wm = child as Mesh;
+      wm.geometry.dispose();
+      wm.dispatchEvent({ type: "dispose" });
+      mesh.remove(wm);
+    }
+    // The renderer keeps per-object state (uniform buffers, bindings) for
+    // every pass that drew this mesh until the object itself says it is
+    // disposed. Without this the GPU buffer count grows with every chunk.
+    mesh.dispatchEvent({ type: "dispose" });
   }
 
   get pending(): number {
@@ -373,8 +432,9 @@ export class ChunkField {
     while (done < count && this.pending > 0) {
       if (!this.work) {
         const next = this.queue.shift()!;
-        if (this.chunks.get(next.key) !== next || next.mesh) continue;
-        this.work = { chunk: next, steps: chunkSteps(this.world, next.cx, next.cz, this.segments) };
+        const segments = this.wanted(next);
+        if (this.chunks.get(next.key) !== next || next.mesh?.geometry.userData.segments === segments) continue;
+        this.work = { chunk: next, steps: chunkSteps(this.world, next.cx, next.cz, segments, this.near !== this.segments) };
       }
       const { chunk: c, steps } = this.work;
       let s = steps.next();
@@ -399,8 +459,12 @@ export class ChunkField {
         mesh.add(water);
       } else wg?.dispose();
       delete g.userData.water;
+      const old = c.mesh;
       c.mesh = mesh;
-      this.onBuild?.(c);
+      if (old) {
+        this.discard(old);
+        this.onSwap?.(c);
+      } else this.onBuild?.(c);
       this.group.add(mesh);
       this.built++;
       done++;
@@ -429,27 +493,27 @@ export class ChunkField {
   normalY(x: number, z: number): number | null {
     const g = this.geometryAt(x, z);
     if (!g) return null;
-    const n = this.segments + 1;
-    const i = Math.round((x / CHUNK_SIZE - Math.floor(x / CHUNK_SIZE)) * this.segments);
-    const j = Math.round((z / CHUNK_SIZE - Math.floor(z / CHUNK_SIZE)) * this.segments);
-    return g.getAttribute("normal").array[(j * n + i) * 3 + 1]!;
+    const segments = g.userData.segments as number;
+    const i = Math.round((x / CHUNK_SIZE - Math.floor(x / CHUNK_SIZE)) * segments);
+    const j = Math.round((z / CHUNK_SIZE - Math.floor(z / CHUNK_SIZE)) * segments);
+    return g.getAttribute("normal").array[(j * (segments + 1) + i) * 3 + 1]!;
   }
 
   /** Height of the drawn ground, on its own triangles. Only where a chunk is built. */
   height(x: number, z: number): number {
     const g = this.geometryAt(x, z);
     if (!g) return this.world.height(x, z);
-    const n = this.segments + 1;
-    const u = (x / CHUNK_SIZE - Math.floor(x / CHUNK_SIZE)) * this.segments;
-    const v = (z / CHUNK_SIZE - Math.floor(z / CHUNK_SIZE)) * this.segments;
-    const i = Math.min(this.segments - 1, Math.floor(u));
-    const j = Math.min(this.segments - 1, Math.floor(v));
+    const segments = g.userData.segments as number;
+    const n = segments + 1;
+    const u = (x / CHUNK_SIZE - Math.floor(x / CHUNK_SIZE)) * segments;
+    const v = (z / CHUNK_SIZE - Math.floor(z / CHUNK_SIZE)) * segments;
+    const i = Math.min(segments - 1, Math.floor(u));
+    const j = Math.min(segments - 1, Math.floor(v));
     const p = g.getAttribute("position").array;
     const at = (di: number, dj: number) => p[((j + dj) * n + i + di) * 3 + 1]!;
     const [fu, fv] = [u - i, v - j];
     const [a, b, c, d] = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
-    // The diagonal turns from square to square, as in buildChunkGeometry.
-    if ((i + j) % 2 === 0)
+    if (leansBack(segments, i, j))
       return fu + fv < 1 ? a + (b - a) * fu + (c - a) * fv : d + (c - d) * (1 - fu) + (b - d) * (1 - fv);
     return fu < fv ? a + (c - a) * fv + (d - c) * fu : a + (b - a) * fu + (d - b) * fv;
   }

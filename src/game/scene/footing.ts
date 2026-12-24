@@ -47,9 +47,12 @@ export function unevenness(world: World, x: number, z: number, reach: number): {
   const mid = world.height(x, z);
   let drop = 0;
   let rise = 0;
-  for (let k = 0; k < 8; k++) {
-    const a = (k * Math.PI) / 4;
-    const h = world.height(x + Math.sin(a) * reach, z + Math.cos(a) * reach) - mid;
+  // Round its edge, and round half way in.
+  for (let k = 0; k < 12; k++) {
+    const edge = k < 8;
+    const a = edge ? (k * Math.PI) / 4 : (k * Math.PI) / 2;
+    const r = edge ? reach : reach / 2;
+    const h = world.height(x + Math.sin(a) * r, z + Math.cos(a) * r) - mid;
     drop = Math.max(drop, -h);
     rise = Math.max(rise, h);
   }
