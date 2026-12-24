@@ -89,11 +89,11 @@ describe("prop kit", () => {
 
 describe("Md's boards", () => {
   it("takes turns along the road, beside it, facing back towards the jeep", () => {
-    const seen = [0, 1, 2].map((n) => boardSpot(world, n).board.id);
-    expect(new Set(seen).size).toBe(3);
+    const seen = [0, 1, 2, 3].map((n) => boardSpot(world, n).board.id);
+    expect(new Set(seen).size).toBe(4);
     for (let n = -3; n < 12; n++) {
       const s = boardSpot(world, n);
-      expect(boardSpot(world, n + 3).board.id).toBe(s.board.id);
+      expect(boardSpot(world, n + 4).board.id).toBe(s.board.id);
       expect(Math.abs(world.roadDistance(s.x, s.z))).toBeGreaterThan(8);
       expect(Math.cos(s.yaw)).toBeLessThan(0); // faces -z, where the jeep comes from
     }
@@ -105,6 +105,7 @@ describe("Md's boards", () => {
       "https://mosabbir.tech",
       "https://www.youtube.com/@mister_code.76",
       "https://www.instagram.com/mister_code.76",
+      "https://www.linkedin.com/in/md-mosabbir-khan",
     ]);
   });
 
@@ -113,16 +114,16 @@ describe("Md's boards", () => {
       new URL("../../src/game/scene/assets/boards.png", import.meta.url),
     );
     const px = await decodePng(png);
-    expect([px.width, px.height]).toEqual([1024, 1536]);
-    // Bottom row first: the bottom-left is the Instagram panel's warm corner; the top row is the site's cream.
+    expect([px.width, px.height]).toEqual([1024, 2048]);
+    // Bottom row first: the bottom is the LinkedIn panel; the top row is the site's cream.
     const at = (x: number, y: number) =>
       Array.from(
         px.data.subarray((y * px.width + x) * 4, (y * px.width + x) * 4 + 4),
       );
-    expect(at(512, 1536 - 100)[3]).toBe(255);
-    const top = at(300, 1536 - 120);
+    expect(at(512, 2048 - 100)[3]).toBe(255);
+    const top = at(300, 2048 - 120);
     expect(top[0]).toBeGreaterThan(230); // cream
-    const yt = at(500, 768 + 200);
+    const yt = at(500, 1024 + 200);
     expect(yt[0]).toBeGreaterThan(200);
     expect(yt[1]).toBeLessThan(80); // red
   });

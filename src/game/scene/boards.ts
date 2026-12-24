@@ -1,8 +1,8 @@
 /**
- * Md's boards: three big painted signs beside the road for his website, his
- * YouTube and his Instagram. They come round again and again along the
- * endless road (one every BOARD_SPACING metres, in turn), so only three
- * meshes exist; each frame moves each one to its nearest spot.
+ * Md's boards: big painted signs beside the road for his website, his
+ * YouTube, his Instagram and his LinkedIn. They come round again and again along the
+ * endless road (one every BOARD_SPACING metres, in turn), so only one mesh
+ * of each exists; each frame moves each one to its nearest spot.
  *
  * The pictures are one atlas PNG (assets/boards.png), read by png.ts so it
  * loads the same on the page, in the worker and in the headless run.
@@ -37,6 +37,7 @@ export const BOARDS = [
   { id: 'site', label: 'mosabbir.tech', url: 'https://mosabbir.tech' },
   { id: 'youtube', label: 'YouTube @mister_code.76', url: 'https://www.youtube.com/@mister_code.76' },
   { id: 'instagram', label: 'Instagram @mister_code.76', url: 'https://www.instagram.com/mister_code.76' },
+  { id: 'linkedin', label: 'LinkedIn Md Mosabbir Khan', url: 'https://www.linkedin.com/in/md-mosabbir-khan' },
 ] as const;
 export type BoardId = (typeof BOARDS)[number]['id'];
 
@@ -62,7 +63,7 @@ const FACE_Y = 3.6;
 /** The spot of board number n (any integer) along the road: which board, where, which way it faces. */
 export function boardSpot(world: World, n: number): { board: (typeof BOARDS)[number]; x: number; z: number; yaw: number } {
   const z = BOARD_FIRST + n * BOARD_SPACING;
-  const board = BOARDS[((n % 3) + 3) % 3]!;
+  const board = BOARDS[((n % BOARDS.length) + BOARDS.length) % BOARDS.length]!;
   const side = ((n % 2) + 2) % 2 ? 1 : -1;
   const slope = world.roadSlope(z);
   // On the other side of the road where its own is a hillside.
@@ -141,7 +142,7 @@ export class Boards {
       this.faceGeos.push(geo);
       // Row i of the atlas, counted from the top (the atlas is stored bottom row first).
       const cell = vec2(uv().x, uv().y.add(BOARDS.length - 1 - i).div(BOARDS.length));
-      const paint = this.tex ? texture(this.tex, cell).rgb : color(i === 0 ? 0xfbf1d9 : i === 1 ? 0xe8322b : 0xd0508c);
+      const paint = this.tex ? texture(this.tex, cell).rgb : color(i === 0 ? 0xfbf1d9 : i === 1 ? 0xe8322b : i === 2 ? 0xd0508c : 0x0a66c2);
       const faceMat = defaultMaterial(ctx, {
         colorNode: paint as unknown as Node<'vec3'>,
         lightBounce: false,
@@ -166,8 +167,8 @@ export class Boards {
     let best: NearBoard | null = null;
     for (let k = 0; k < BOARDS.length; k++) {
       // The occurrence of board k nearest n0.
-      let n = n0 - 1;
-      while (((n % 3) + 3) % 3 !== k) n++;
+      let n = n0 - Math.floor((BOARDS.length - 1) / 2);
+      while (((n % BOARDS.length) + BOARDS.length) % BOARDS.length !== k) n++;
       if (this.stands[k]?.n !== n) this.move(k, n);
       const s = this.stands[k]!.spot;
       const d = Math.hypot(s.x - jx, s.z - jz);

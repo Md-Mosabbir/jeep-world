@@ -129,7 +129,7 @@ export { SEASON_NAMES, type SeasonName } from "./seasons";
 import { type HeavyJob } from "./plan";
 import { SlowMotion } from "../effects/slow-motion";
 import { Explosions } from "../effects/explosions";
-import { Bombs } from "../effects/bombs";
+import { Bombs, type Blast } from "../effects/bombs";
 import { CastleTraps } from "../effects/castle-traps";
 import { trapSparks } from "../effects/trap-sparks";
 import { bombGeometry } from "../effects/bomb-shapes";
@@ -146,7 +146,7 @@ import { sheen, type WetLook } from "./wet";
 import type { SoundState } from "../audio/jeep-sound";
 import { AirScore, type AirView } from "./airscore";
 import type { Orbit } from "../input/look";
-import { loadRapier } from "../physics/rapier";
+import { RAPIER, loadRapier } from "../physics/rapier";
 
 /** Staleness (frames since a job last ran) at which the minimap starts to grey out, and is fully grey. */
 export const STALE_FROM_FRAMES = 2;
@@ -237,6 +237,9 @@ export interface WorldInfo {
   photoSize: [number, number] | null;
 }
 
+/** Places the camera for a frame; `dt` is the time since the last one (s). */
+export type Director = (camera: PerspectiveCamera, dt: number) => void;
+
 export interface Demo {
   renderer: WebGPURenderer;
   /** The graphics chip the browser drew with, and whether it is a software renderer. */
@@ -287,6 +290,8 @@ export interface Demo {
   /** Puts the jeep back on the road, level with where it is. */
   backToRoad(): void;
   readonly autopilot: boolean;
+  /** Hands the camera to someone else, for films: called every frame to place it, and the minimap goes. Null gives it back. */
+  setDirector(d: Director | null): void;
   /** Camera angle around the jeep in degrees, or null for the chase camera. */
   setView(deg: number | null): void;
   /** Jumps to a time of day; with running false the clock stops there. */
@@ -317,6 +322,12 @@ export interface Demo {
     /** Steps the car by n 1/60 s frames (the autopilot drives, boost as given) and snaps the camera to it. */
     advance(n: number, boost?: boolean): void;
     nextRamp(z: number): number | null;
+    /** Sets off a blast anywhere, as if a bomb stood there. */
+    blast(b: Blast): void;
+    /** Fire and sparks. */
+    readonly explosions: Explosions;
+    /** The physics library, to add bodies of one's own to the jeep's world. */
+    readonly rapier: typeof RAPIER;
   };
   info(): WorldInfo;
   dispose(): void;
@@ -673,7 +684,7 @@ export async function createDemo(
   let blastLevel = 0;
   let camRoll = 0;
   let camRollSpeed = 0;
-  const bombs = new Bombs(world, effects, shading, quality.shadowMap > 0, bombGeometry, explosions, (b) => {
+  const onBlast = (b: Blast) => {
     const { reach, push, lift: up } = BOMBS[b.kind];
     const given = vehicle.blast([b.x, b.y, b.z], reach, push, up);
     // His: a hard push starts the slow motion.
@@ -683,7 +694,8 @@ export async function createDemo(
     blasts++;
     blastLevel = 1 / (1 + (far / 22) ** 2);
     camRollSpeed += remapClamp(far, 2, 15, 1, 0) * 1.4 * (Math.random() < 0.5 ? -1 : 1);
-  });
+  };
+  const bombs = new Bombs(world, effects, shading, quality.shadowMap > 0, bombGeometry, explosions, onBlast);
   const castles = new Castles({
     sites: world.sites, seed: world.seed, group: propsGroup, shading, night: cycle.night, perlin: props.foliage.perlin, time: props.foliage.wind.localTime,
     shadows: quality.shadowMap > 0,
@@ -706,7 +718,7 @@ export async function createDemo(
     camRollSpeed += hard * 0.5 * (Math.random() < 0.5 ? -1 : 1);
     knock(0.4 + 0.6 * hard, false);
   };
-  const balloon = new Balloon(world, effects, shading, quality.shadowMap > 0, boards.poster("instagram"));
+  const balloon = new Balloon(world, effects, shading, quality.shadowMap > 0, [boards.poster("instagram"), boards.poster("linkedin")]);
 
   // --- Cameras -------------------------------------------------------------
   const camera = new PerspectiveCamera(FOV, 1, 0.3, 4000);
@@ -734,7 +746,17 @@ export async function createDemo(
   const orbit: Orbit = { yaw: 0, pitch: 0 };
   /** The orbit on show, easing towards the one asked for. */
   const view: Orbit = { yaw: 0, pitch: 0 };
+  let director: Director | null = null;
   const placeCamera = (dt: number) => {
+    if (director) {
+      camera.up.set(0, 1, 0);
+      director(camera, dt);
+      camera.updateProjectionMatrix();
+      composite.mapRect.value.z = 0;
+      camPos.value.copy(camera.position);
+      sky.dome.position.copy(camera.position);
+      return;
+    }
     const chase = viewAngle === null;
     const want = chase ? vehicle.travelHeading : vehicle.heading;
     if (Number.isNaN(camHeading) || dt <= 0) camHeading = want;
@@ -947,7 +969,7 @@ export async function createDemo(
     grass.view(camera);
     poolView.update(camera, vehicle, cycle.lightDir.value);
     props.look(poolView);
-    castles.see(camera, vehicle.x, vehicle.y, vehicle.z);
+    castles.see(camera, vehicle.x, vehicle.y, vehicle.z, !director);
     sun.target.position.set(vehicle.x, vehicle.y, vehicle.z);
     const ld = cycle.lightDir.value;
     sun.position.set(
@@ -1512,6 +1534,12 @@ export async function createDemo(
     get air() {
       return airScore.view;
     },
+    setDirector(d) {
+      director = d;
+      camera.fov = FOV;
+      applySize(cssW, cssH);
+      placeCamera(0);
+    },
     setView(deg) {
       viewAngle = deg;
     },
@@ -1532,6 +1560,12 @@ export async function createDemo(
         }
         return null;
       },
+      blast(b) {
+        explosions.fire(b.x, b.y, b.z, world.height(b.x, b.z), BOMBS[b.kind].fire);
+        onBlast(b);
+      },
+      explosions,
+      rapier: RAPIER,
     },
     get autopilot() {
       return autopilot;
@@ -1589,7 +1623,7 @@ export async function createDemo(
         rainLookups: rain.lookups,
         lakesInView: field.lakesInView,
         farTiles: farLand.shown,
-        nearBoard: boards.nearest() ?? (balloon.distance < 60 ? { ...BOARDS.find((b) => b.id === "instagram")!, distance: balloon.distance } : null),
+        nearBoard: boards.nearest() ?? (balloon.distance < 60 ? { ...BOARDS.find((b) => b.id === (balloon.facing ? "linkedin" : "instagram"))!, distance: balloon.distance } : null),
         season: seasons.state.name,
         seasonMode: seasons.mode,
         snow: seasons.state.snow,

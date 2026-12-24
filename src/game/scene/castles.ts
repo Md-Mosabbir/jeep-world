@@ -130,14 +130,14 @@ export class Castles {
     if (this.near && !this.work) this.moving.visible = d < MOVING;
   }
 
-  /** After the camera is placed: where the hole in front of the jeep opens. */
-  see(camera: PerspectiveCamera, x: number, y: number, z: number): void {
+  /** After the camera is placed: where the hole in front of the jeep opens (never in films). */
+  see(camera: PerspectiveCamera, x: number, y: number, z: number, open = true): void {
     if (!this.near) return;
     const p = this.screen.set(x, y + 0.5, z);
     const far = camera.position.distanceTo(p);
     const { x: cx, z: cz } = this.near.site;
     p.project(camera);
-    this.jeep.value.set(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5, far, Math.hypot(x - cx, z - cz) < 58 ? 1 : 0);
+    this.jeep.value.set(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5, far, open && Math.hypot(x - cx, z - cz) < 58 ? 1 : 0);
   }
 
   /** Does all there is to do at once, for a jump to somewhere else. */

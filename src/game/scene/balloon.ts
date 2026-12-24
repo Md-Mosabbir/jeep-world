@@ -1,6 +1,6 @@
 /**
- * Md's hot-air balloon: it drifts above the road with his Instagram on a
- * banner under it. Like the boards it comes round again along the endless
+ * Md's hot-air balloon: it drifts above the road with a banner
+ * under it, his Instagram on one side and his LinkedIn on the other. Like the boards it comes round again along the endless
  * road, so one balloon is enough: it hangs at the spot nearest the jeep.
  */
 import { BoxGeometry, CylinderGeometry, Group, LatheGeometry, Mesh, Vector2, type BufferGeometry, type Material, type Node } from 'three/webgpu';
@@ -40,19 +40,26 @@ function balloonGeometry(): BufferGeometry {
   return b.build();
 }
 
+interface Poster {
+  geometry(width: number, height: number): BufferGeometry;
+  material: Material;
+}
+
 export class Balloon {
   readonly root = new Group();
   private readonly bag: Mesh;
   private clock = 0;
   /** Metres from the jeep. */
   distance = Infinity;
+  /** Which poster looks down the road at whoever comes: they take turns. */
+  facing: 0 | 1 = 0;
 
   constructor(
     private readonly world: { roadX(z: number): number; height(x: number, z: number): number },
     group: Group,
     shading: ShadingContext,
     shadows: boolean,
-    poster: { geometry(width: number, height: number): BufferGeometry; material: Material },
+    posters: readonly [Poster, Poster],
   ) {
     this.bag = new Mesh(balloonGeometry(), defaultMaterial(shading, {
       colorNode: attribute('color', 'vec3') as unknown as Node<'vec3'>,
@@ -61,7 +68,8 @@ export class Balloon {
     this.bag.castShadow = shadows;
     this.root.add(this.bag);
     // One picture each way, so it reads from in front and from behind.
-    for (const yaw of [0, Math.PI]) {
+    for (const [i, yaw] of [0, Math.PI].entries()) {
+      const poster = posters[i]!;
       const face = new Mesh(poster.geometry(BANNER.width, BANNER.height), poster.material);
       face.position.set(0, BANNER.y - 1, yaw ? -0.05 : 0.05);
       face.rotation.y = yaw;
@@ -80,8 +88,9 @@ export class Balloon {
     const px = this.world.roadX(bz) + side * (12 + 4 * Math.sin(t * 0.05));
     const pz = bz + 9 * Math.sin(t * 0.037);
     this.root.position.set(px, Math.max(this.world.height(this.world.roadX(bz), bz) + HEIGHT, this.world.height(px, pz) + OVER_HILL) + 1.6 * Math.sin(t * 0.32), pz);
+    this.facing = n % 2 ? 1 : 0;
     // The banner looks down the road, to whoever comes along it.
-    this.root.rotation.set(0.02 * Math.sin(t * 0.5), Math.PI + 0.22 * Math.sin(t * 0.11) + side * 0.3, 0.025 * Math.sin(t * 0.43));
+    this.root.rotation.set(0.02 * Math.sin(t * 0.5), (this.facing ? 0 : Math.PI) + 0.22 * Math.sin(t * 0.11) + side * 0.3, 0.025 * Math.sin(t * 0.43));
     this.distance = Math.hypot(px - x, pz - z);
   }
 
