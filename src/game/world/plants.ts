@@ -154,6 +154,10 @@ export const PLANTS = {
   ghostHat: { model: 'sunhat', gills: [0xd8f0ff, 0.6], company: 'paleCaps', size: 7.5, shadows: true, perChunk: 3, solid: SUNHAT },
   ghostBell: { model: 'bell', gills: [0xd8f0ff, 0.6], company: 'paleCaps', size: 5.5, shadows: true, perChunk: 2, solid: BELL },
   mourningViolets: { model: 'violet', size: 3.3, tint: [0x8a86b8, 0.7], sway: 0.4, perChunk: 14 },
+  // --- Golden Hayfield
+  wheat: { model: 'reed', size: 1.7, tint: [0xffd052, 0.8], sway: 1.2, perChunk: 24 },
+  fieldPoppies: { model: 'poppy', size: 1.9, tint: [0xff3b24, 0.6], sway: 1, perChunk: 18 },
+  cornflowers: { model: 'violet', size: 3.4, tint: [0x4f7dff, 0.75], sway: 0.6, perChunk: 14 },
   // --- Stones
   tanRock1: { model: 'sandstone1', tint: [0xb39a72, 0.6], shadows: true, perChunk: 5, sink: 0.3, solid: rock(0.95, 0.5, 1.3) },
   tanRock2: { model: 'sandstone2', tint: [0xb39a72, 0.6], shadows: true, perChunk: 5, sink: 0.15, solid: rock(0.92, 0.6, 1.15) },

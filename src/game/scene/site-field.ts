@@ -9,6 +9,7 @@ import { mixColour } from '../world/biomes';
 import { axisAngle, rotate } from '../physics/math';
 import { blueprintSolids } from '../world/blueprint';
 import { CAVE, CAVE_CELL, ROOF, STRUCTURE_CELL, caveFloor, cavePoint, piecesOf, type Cave } from '../world/sites';
+import { KIT_SOLIDS } from '../world/solids';
 import { PLANTS, type PlantKind, type PlantSpec } from '../world/plants';
 import { PIECES } from '../world/pieces';
 import { STRUCTURES, isCastle, type StructureSpec } from '../world/structures';
@@ -111,6 +112,11 @@ export class SiteField {
       for (const p of piecesOf(s, this.world.seed)) {
         if (!this.stand(own, p.kind, p.x, s.level + s.floor, p.z, p.scale, p.yaw)) continue;
         for (const part of blueprintSolids(PIECES[p.kind], [p.x, s.level + s.floor, p.z], p.yaw, p.scale)) own.solids.push(this.addSolid(part));
+      }
+      for (const p of (STRUCTURES[s.kind] as StructureSpec).kit ?? []) {
+        const [dx, , dz] = rotate(axisAngle([0, 1, 0], s.yaw), [p.x, 0, p.z]);
+        if (!this.stand(own, p.kind, s.x + dx, s.level, s.z + dz, p.scale, s.yaw + p.yaw)) continue;
+        for (const part of blueprintSolids(KIT_SOLIDS[p.kind]!, [s.x + dx, s.level, s.z + dz], s.yaw + p.yaw, p.scale)) own.solids.push(this.addSolid(part));
       }
       for (const p of (STRUCTURES[s.kind] as StructureSpec).plants ?? []) {
         const [dx, , dz] = rotate(axisAngle([0, 1, 0], s.yaw), [p.x, 0, p.z]);

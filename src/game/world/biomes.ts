@@ -10,7 +10,7 @@ import type { PlantKind } from './plants';
 
 export const BIOMES = [
   'meadow', 'desert', 'snow', 'badlands', 'glowwood',
-  'blossom', 'jade', 'hollow', 'ember', 'cinder', 'cloudsea', 'hushwood',
+  'blossom', 'jade', 'hollow', 'ember', 'cinder', 'cloudsea', 'hushwood', 'hayfield',
 ] as const;
 export type Biome = (typeof BIOMES)[number];
 type RGB = [number, number, number];
@@ -285,6 +285,23 @@ export const SPECS: Record<Biome, BiomeSpec> = {
     flora: [['ghostLilies', 2], ['ashFerns', 4], ['paleCaps', 3, 'woods'], ['mourningViolets', 2]],
     bloom: 0.26,
     rocks: ['rock1', 'rock2', 'rock3'],
+  },
+  hayfield: {
+    name: 'Golden Hayfield',
+    climate: [0.21, -0.12],
+    floor: hex(0xecc344),
+    rock: hex(0xb39b7c),
+    rockDark: hex(0x8a765e),
+    air: air(0x4aa3e0, 0xffe3a6, 0xffd98f, 0xf2b45c, 0.45),
+    grass: { colour: hex(0xffe03a), patch: hex(0xf7b928), height: [1.1, 2.3, 4] },
+    ground: 'grass',
+    snow: 0,
+    green: 0.1,
+    trees: { share: 0.12, kinds: BRUNOS },
+    plants: [],
+    flora: [['wheat', 6], ['fieldPoppies', 3], ['cornflowers', 2]],
+    bloom: 0.3,
+    rocks: ['tanRock1', 'tanRock2'],
   },
 };
 

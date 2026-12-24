@@ -36,6 +36,7 @@ const LITTER: Record<Biome, { share: number; colours: readonly number[] }> = {
   ember: { share: 0.8, colours: [0xf3974c, 0xc2303a, 0x5a1212, 0xffc04a] },
   cinder: { share: 0.7, colours: [0xb9b2b0, 0x7a7478, 0xf2842c] },
   cloudsea: { share: 0.7, colours: [0xffe08a, 0xfff3c9, 0xf6b6d0] },
+  hayfield: { share: 0.8, colours: [0xffd65a, 0xe8b23a, 0xfff0b0] },
   hushwood: { share: 0.8, colours: [0xb9b9b0, 0x878d76, 0xd9d9d0] },
 };
 

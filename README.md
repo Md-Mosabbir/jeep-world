@@ -39,7 +39,7 @@ Touch screens get a stick to drive with, buttons for boost, drift, jump, dance a
 
 ## Out in the world
 
-- **Twelve lands.** Meadow, desert, snow, badlands and the Glowwood, and seven more: pink Blossom Hills, the green-skied Jade land, the dark Hollow with its pale ground, the red Ember Thicket, the grey Cinder flats, the golden Cloud Sea and the pale Hushwood. Each has its own grass, trees, plants, sky and buildings.
+- **Thirteen lands.** Meadow, desert, snow, badlands and the Glowwood, and eight more: pink Blossom Hills, the green-skied Jade land, the dark Hollow with its pale ground, the red Ember Thicket, the grey Cinder flats, the golden Cloud Sea, the pale Hushwood and the Golden Hayfield, with cut strips full of bales and farms with a turning windmill. Each has its own grass, trees, plants, sky and buildings.
 - **Footballs.** Big ones lie about. The harder you hit them, the farther they fly. Friends see where they go.
 - **Bowling.** Alleys with ten pins and a big ball. Push the ball down the lane; the pins are counted and set up again. Pins are each player's own.
 - **Explosives.** TNT crates, fuel barrels, jump mines and boxes of fireworks stand along the road and in the villages. Touch one or land on it: it goes off, sets off its neighbours and throws the jeep. A big blast slows time for a moment (not in races). They come back once you are away.

@@ -896,7 +896,7 @@ const KINDS: Record<KitKind, KindSpec> = {
   fence: { geometry: fenceGeometry, perChunk: 26, shadows: true },
   log: { geometry: logGeometry, perChunk: 4, shadows: true },
   stump: { geometry: stumpGeometry, perChunk: 4, shadows: true },
-  hay: { geometry: hayGeometry, perChunk: 2, shadows: true },
+  hay: { geometry: hayGeometry, perChunk: 6, shadows: true },
   camp: {
     geometry: campGeometry,
     perChunk: 0.4,
@@ -912,7 +912,7 @@ const KINDS: Record<KitKind, KindSpec> = {
   stones: { geometry: stonesGeometry, perChunk: 0.4, shadows: true },
   windmill: {
     geometry: (town) => (town ? blueprintGeometry(WINDMILL, town) : windmillGeometry()),
-    perChunk: 0.3,
+    perChunk: 0.7,
     spins: { hub: WINDMILL_HUB, rate: -0.6 },
     shadows: true,
   },
@@ -1190,6 +1190,7 @@ function planEverything(
   size: number,
   density: number,
 ): Placement[] {
+  const hayland = (x: number, z: number) => world.biome(x, z) === "hayfield";
   const out: Placement[] = [];
   const x0 = cx * size;
   const z0 = cz * size;
@@ -1282,9 +1283,8 @@ function planEverything(
       h(32) < 0.8 &&
       inside(x, z) &&
       dry(x, z) &&
-      world.height(x, z) > world.roadHeight(z) + 0.8 &&
       world.normalY(x, z, 3) > 0.88 &&
-      world.forest(x, z) < 0.55
+      (hayland(x, z) || (world.height(x, z) > world.roadHeight(z) + 0.8 && world.forest(x, z) < 0.55))
     ) {
       // Sails (local +z) face the road.
       out.push({
@@ -1380,10 +1380,10 @@ function planEverything(
         });
       } else if (
         (ground === "grass" || ground === "dry") &&
-        fo < 0.3 &&
         ny > 0.95 &&
         roadOff(x, z) > 9 &&
-        r(14) < 0.035 * density
+        // Baled by the dozen where hay is made, and only where it is cut.
+        (hayland(x, z) ? r(14) < 0.45 * density * world.mown(x, z) : fo < 0.3 && r(14) < 0.035 * density)
       ) {
         out.push({
           kind: "hay",
@@ -1430,7 +1430,7 @@ function planEverything(
 }
 
 /** Soft green-country things that would look lost in sand or snow. */
-const GREEN: readonly Biome[] = ["meadow", "blossom", "hushwood", "cloudsea"];
+const GREEN: readonly Biome[] = ["meadow", "blossom", "hushwood", "cloudsea", "hayfield"];
 const GREEN_ONLY = new Set<KitKind>(["hay", "log", "stump"]);
 
 /** Where the kit's props go on one chunk, leaving out what doesn't suit the biome. */

@@ -7,7 +7,7 @@ import type { Paint } from '../scene/town';
 import type { Biome } from './biomes';
 import type { Blueprint, KitPart, Part } from './blueprint';
 import type { BombKind } from './bombs';
-import { stuntLayout, villageLayout, type Layout } from './layouts';
+import { farmLayout, stuntLayout, villageLayout, type Layout } from './layouts';
 import { CELL, DEEP, EAST, NORTH, SAND, SAND_DARK, SOUTH, STONE, STONE_DARK, WEST, WOOD, YELLOW, block, hide, plaza, post, ramp } from './masonry';
 import { DESERT_HOUSES, MEADOW_HOUSES, SNOW_HOUSES } from './pieces';
 import type { PlantKind } from './plants';
@@ -107,6 +107,8 @@ export interface StructureSpec {
   sizes?: readonly [number, number];
   /** Big plants and crystals that belong to it. */
   plants?: readonly Planted[];
+  /** Big things from the kit that move, like the windmill: they are drawn and hit as they are along the road. */
+  kit?: readonly { kind: 'windmill'; x: number; z: number; scale: number; yaw: number }[];
   /** Explosives that may stand in it: what, and where. */
   bombs?: readonly (readonly [BombKind, number, number])[];
   /** Height of its own floor over that ground: what stands in it stands on this (m). */
@@ -138,8 +140,8 @@ export const STRUCTURES = {
   snowVillage: { ...paved([0xa9b6cc, 0x98a6be, 0xbcc8da, 0x8b98b2], 0x66738e), layout: villageLayout(SNOW_HOUSES, { ...FURNITURE, middles: ['campfire', 'campfire', 'well', 'fountain'] }), bombs: [['fireworks', 5.5, 3], ['barrel', -5, -4]], radius: 21, biomes: ['snow'] },
   pyramid: { parts: pyramid, sizes: [0.6, 1], radius: 26, biomes: ['desert'] },
   arch: { parts: arch(0xd9774a, 0xa8452f), sizes: [0.7, 1.1], radius: 17, biomes: ['badlands', 'desert'] },
-  stuntPark: { parts: [], layout: stuntLayout, bombs: [['tnt', 17, 6], ['mine', -17, 6], ['fireworks', 17, -8], ['barrel', -17, -8]], radius: 21, biomes: ['meadow', 'desert', 'badlands', 'snow', 'glowwood', 'blossom', 'jade', 'hollow', 'ember', 'cinder', 'cloudsea', 'hushwood'] },
-  bowling: { parts: bowlingAlley, bare: [ALLEY.half + 1.2, ALLEY.length / 2 + 3], radius: 22, biomes: ['meadow', 'desert', 'badlands', 'snow', 'glowwood', 'blossom', 'jade', 'hollow', 'ember', 'cinder', 'cloudsea', 'hushwood'] },
+  stuntPark: { parts: [], layout: stuntLayout, bombs: [['tnt', 17, 6], ['mine', -17, 6], ['fireworks', 17, -8], ['barrel', -17, -8]], radius: 21, biomes: ['meadow', 'desert', 'badlands', 'snow', 'glowwood', 'blossom', 'jade', 'hollow', 'ember', 'cinder', 'cloudsea', 'hushwood', 'hayfield'] },
+  bowling: { parts: bowlingAlley, bare: [ALLEY.half + 1.2, ALLEY.length / 2 + 3], radius: 22, biomes: ['meadow', 'desert', 'badlands', 'snow', 'glowwood', 'blossom', 'jade', 'hollow', 'ember', 'cinder', 'cloudsea', 'hushwood', 'hayfield'] },
   iceFort: { parts: iceFort, plants: ring('iceCrystals', 9, i => 1.5 + 0.9 * Math.abs(Math.sin(i * 2.4))), radius: 18, biomes: ['snow'] },
   temple: { parts: temple(0xd9d2c4, STONE_DARK), sizes: [0.8, 1.1], radius: 16, biomes: ['meadow', 'badlands'] },
   glowTemple: { parts: temple(0x7f9f9a, 0x47386b, 1), sizes: [0.8, 1.1], radius: 16, biomes: ['glowwood'] },
@@ -149,6 +151,7 @@ export const STRUCTURES = {
   voidSpires: { parts: voidSpires, plants: ring('voidShards', 7, i => 1.6 + (i % 3) * 0.7), radius: 19, biomes: ['hollow'] },
   emberGate: { parts: emberGate, sizes: [0.9, 1.3], bombs: [['tnt', 9, 8], ['barrel', -9, -8]], radius: 18, biomes: ['ember'] },
   skyGate: { parts: skyGate, sizes: [0.9, 1.1], radius: 18, biomes: ['cloudsea'] },
+  farm: { parts: [], layout: farmLayout(MEADOW_HOUSES), kit: [{ kind: 'windmill', x: 0, z: -9, scale: 1.9, yaw: 0 }], bombs: [['barrel', 12, -6]], radius: 21, biomes: ['hayfield'] },
   brokenBridge: { parts: brokenBridge, radius: 21, biomes: ['cinder'] },
   chapel: { parts: chapel, sizes: [0.95, 1.2], plants: ring('mourningViolets', 9, i => 1 + (i % 3) * 0.5), radius: 16, biomes: ['hushwood'] },
 } as const satisfies Record<string, StructureSpec>;

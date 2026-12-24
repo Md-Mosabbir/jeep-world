@@ -447,7 +447,18 @@ export class World {
     const stand = this.n2.noise(x / 46 - 21, z / 46 + 9) + 0.35 * this.n3.noise(x / 9, z / 9);
     // Beside the road it stays low, so you can see where you are going.
     const verge = smooth(5, 15, Math.abs(this.roadDistance(x, z)));
-    return mixGrass(this.biomes(x, z), smooth(0, 0.55, n), smooth(-0.45, -0.1, stand) * (0.35 + 0.65 * verge) + smooth(0.28, 0.5, stand) * verge);
+    const w = this.biomes(x, z);
+    const g = mixGrass(w, smooth(0, 0.55, n), smooth(-0.45, -0.1, stand) * (0.35 + 0.65 * verge) + smooth(0.28, 0.5, stand) * verge);
+    if (w.hayfield > 0.02) g.height *= 1 - 0.72 * w.hayfield * this.mown(x, z);
+    return g;
+  }
+
+  /** 0..1: where the hay is cut. Long strips that follow the road, in some fields and not in others, and farmyards. */
+  mown(x: number, z: number): number {
+    if (this.sites.structuresNear(x, z, 45).some(s => s.kind === 'farm' && Math.hypot(x - s.x, z - s.z) < s.radius)) return 1;
+    const field = smooth(-0.05, 0.1, this.n3.noise(x / 85 + 13, z / 85));
+    const strip = Math.abs((((this.roadDistance(x, z) / 15) % 1) + 1) % 1 - 0.5) * 2;
+    return field * smooth(0.42, 0.58, strip);
   }
 
   /** 0..1 mottling for the grass colour. */

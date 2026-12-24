@@ -124,3 +124,23 @@ export const stuntLayout: Layout = rand => {
   for (const s of [-1, 1]) put('stuntFlag', s * (15 + r() * 2), (r() - 0.5) * 20, r() * TAU);
   return out;
 };
+
+/** A farm: a barn and a cottage beside the mill, a yard full of bales, and the way in left open. */
+export const farmLayout =
+  (houses: readonly PieceKind[]): Layout =>
+  rand => {
+    const side = rand(0) < 0.5 ? -1 : 1;
+    const lean = (k: number) => (rand(k) - 0.5) * 0.3;
+    const out: Placed[] = [
+      { kind: houses[0]!, x: side * 12, z: 1, yaw: -side * (Math.PI / 2) + lean(1), scale: 1.25 },
+      { kind: houses[1 + Math.floor(rand(2) * (houses.length - 1))]!, x: -side * 12, z: -3, yaw: side * (Math.PI / 2) + lean(3), scale: 0.95 },
+      { kind: rand(4) < 0.5 ? 'cartHigh' : 'cart', x: side * 5, z: 6, yaw: rand(5) * TAU, scale: 1 },
+      { kind: 'well', x: -side * 5.5, z: 3, yaw: 0, scale: 1 },
+      { kind: 'woodpile', x: -side * 14, z: 6, yaw: lean(6), scale: 1 },
+    ];
+    for (let i = 0; i < 7; i++) {
+      const a = side * (0.35 + i * 0.2) + lean(7 + i);
+      out.push({ kind: 'hayBales', x: Math.sin(a) * 16.5, z: Math.cos(a) * 16.5, yaw: a + lean(20 + i), scale: 0.95 + 0.4 * rand(30 + i) });
+    }
+    return out;
+  };
