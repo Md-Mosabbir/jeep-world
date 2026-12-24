@@ -466,7 +466,9 @@ export class Vehicle {
 
   private flip(up: V3): void {
     const v = v3(this.body.linvel());
-    this.body.setLinvel({ x: v[0] * 0.3, y: Math.max(v[1], 0) + FLIP_KICK, z: v[2] * 0.3 }, true);
+    // Upright but hung up on something: hop forward off it, or it would land there again.
+    const off = up[1] < 0.4 ? 0 : 3;
+    this.body.setLinvel({ x: v[0] * 0.3 + Math.sin(this.heading) * off, y: Math.max(v[1], 0) + FLIP_KICK, z: v[2] * 0.3 + Math.cos(this.heading) * off }, true);
     this.lying = 0;
     this.righting = 1.4;
     if (up[1] < 0.4) this.flips++;
