@@ -14,6 +14,8 @@ const THICK = 0.1;
 /** Metres round the jeep they show up in. */
 const AROUND = 22;
 const LOOP = 1.1;
+/** Metres from the camera within which a stroke is not drawn; it is whole again at twice that. */
+const NEAR = 7;
 
 interface Stroke {
   age: number;
@@ -70,7 +72,9 @@ export class WindLines {
       // His: thin at both ends, and only a stretch of it shows, which runs along.
       const ends = smoothstep(0, 1, t.sub(0.5).abs().mul(2).oneMinus());
       const shown = smoothstep(0, 1, t.sub(look.x.mul(3).sub(1)).abs().oneMinus());
-      return here.add(edge.mul(spot.y).mul(ends).mul(shown).mul(THICK));
+      // Gone before it reaches the camera: a stroke right in front of it would be a white flash across the screen.
+      const clear = smoothstep(NEAR, NEAR * 2, here.sub(cameraPosition).length());
+      return here.add(edge.mul(spot.y).mul(ends).mul(shown).mul(clear).mul(THICK));
     })() as unknown as Node<'vec3'>;
     m.colorNode = light.clamp(0, 1).mul(0.35).add(0.65) as unknown as Node<'vec3'>;
     m.opacity = 0.6;
