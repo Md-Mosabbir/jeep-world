@@ -99,7 +99,8 @@ export class Session {
     this.listeners.forEach(fn => fn());
   }
 
-  private notify(text: string): void {
+  /** Shows a line for a few seconds. */
+  notify(text: string): void {
     this.set({ notice: { text, id: ++this.notices } });
   }
 

@@ -119,6 +119,9 @@ export class Vehicle {
   caves: { holds(x: number, y: number, z: number): boolean } | null = null;
   /** In a cave: the ground overhead doesn't hold it. */
   under = false;
+  /** Share of the tyres' grip the floor leaves (ice), and share of its weight it feels. */
+  footing = 1;
+  weight = 1;
 
   private readonly body: RAPIER.RigidBody;
   /** What touches the ground, and what touches the things on it (see physics/layers.ts). */
@@ -327,6 +330,7 @@ export class Vehicle {
       this.under = under;
       this.hull.setCollisionGroups(under ? LAYERS.hullUnder : LAYERS.hull);
     }
+    if (this.body.gravityScale() !== this.weight) this.body.setGravityScale(this.weight, true);
     if (input.horn && !this.hornHeld) this.dance.hop();
     this.hornHeld = !!input.horn;
     this.dance.step(dt, input.dance);
@@ -392,9 +396,9 @@ export class Vehicle {
     const wantsBrake = !!input.brake || (throttle < 0 && along > 0.5) || (throttle > 0 && along < -0.5);
     this.braking = wantsBrake && Math.abs(along) > 4;
     let a = 0;
-    if (wantsBrake) a = -Math.sign(along) * Math.min(BRAKE, Math.abs(along) / dt);
+    if (wantsBrake) a = -Math.sign(along) * Math.min(BRAKE * (0.25 + 0.75 * this.footing), Math.abs(along) / dt);
     else if (this.boosting) a = BOOST_GROUND;
-    else if (throttle !== 0) a = throttle * ENGINE;
+    else if (throttle !== 0) a = throttle * ENGINE * (0.55 + 0.45 * this.footing);
     else if (Math.abs(along) < 2.5 && n[1] > 0.9) {
       // Left alone at a crawl, it stays put instead of rolling down the hill.
       a = -along / Math.max(dt, 0.25) + GRAVITY * nose[1];
@@ -409,7 +413,7 @@ export class Vehicle {
 
     // The tyres cancel the sideways slide; in a drift they let most of it through.
     const loose = this.sinceHit < LOOSE_FOR ? LOOSE : 1;
-    const cut = across * (1 - Math.exp(-GRIP * this.drift.grip * loose * hold * dt));
+    const cut = across * (1 - Math.exp(-GRIP * this.drift.grip * loose * hold * this.footing * dt));
     v = add(v, side, -cut);
     this.body.setLinvel(xyz(v), true);
 

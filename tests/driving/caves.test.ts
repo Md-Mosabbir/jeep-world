@@ -1,16 +1,20 @@
 import { Group, Texture } from 'three/webgpu';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import type { V3 } from '../../src/game/physics/math';
 import { loadRapier } from '../../src/game/physics/rapier';
 import type { ShadingContext } from '../../src/game/scene/foliage';
 import { World } from '../../src/game/scene/terrain';
 import { Vehicle } from '../../src/game/vehicle';
-import { air, doorway, type Cave } from '../../src/game/world/caves';
+import type { Biome } from '../../src/game/world/biomes';
+import { bombsNear } from '../../src/game/world/bombs';
+import { air, doorway, planAt, type Cave } from '../../src/game/world/caves';
 
 // Only the looks need a graphics card.
 vi.mock('../../src/game/scene/cave-material', async load => {
   const { MeshBasicNodeMaterial } = await import('three/webgpu');
   return { ...(await load<object>()), rockMaterial: () => new MeshBasicNodeMaterial(), crystalMaterial: () => new MeshBasicNodeMaterial() };
 });
+const { CavePowers } = await import('../../src/game/effects/cave-powers');
 const { CaveField } = await import('../../src/game/scene/cave-field');
 
 const world = new World(1337);
@@ -19,6 +23,8 @@ for (let i = -5; i < 5; i++) for (let j = -5; j < 5; j++) {
   const c = world.sites.caveIn(i, j);
   if (c) caves.push(c);
 }
+
+const MISSED: string[] = [];
 
 beforeAll(loadRapier);
 
@@ -138,4 +144,117 @@ describe('caves', () => {
     field.dispose();
     v.dispose();
   }, 30000);
+
+  /** Puts the jeep on the hall's floor at a spot of the plan and lets time pass. */
+  function inHall(c: Cave, u: number, v: number, seconds: number, up = 1.5, velocity: V3 = [0, 0, 0]) {
+    const j = new Vehicle(world);
+    const field = new CaveField(world, j.physics, new Group(), {} as ShadingContext, new Texture(), 1);
+    j.caves = field;
+    const powers = new CavePowers(field, j.physics, j, { sparks: () => {} });
+    const [x, z] = planAt(c, u, v);
+    j.setPose({ position: [x, c.hall.floor + up, z], quaternion: [0, 0, 0, 1] });
+    j.shove(velocity);
+    let high = -Infinity;
+    let slowest = Infinity;
+    for (let i = 0; i < seconds * 60; i++) {
+      field.update(j.x, j.y, j.z, 0);
+      powers.step(1 / 60, i / 60, i === 10);
+      j.update(1 / 60, { throttle: 0, steer: 0 });
+      high = Math.max(high, j.y);
+      slowest = Math.min(slowest, Math.hypot(j.motion[0], j.motion[2]));
+    }
+    const end = { j, field, powers, high: high - c.hall.floor, slowest };
+    powers.dispose();
+    field.dispose();
+    j.dispose();
+    return end;
+  }
+  const of = (b: Biome): Cave => {
+    for (let r = 0; r < 40; r++) for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
+      if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+      const c = world.sites.caveIn(i, j);
+      if (c?.biome === b) return c;
+    }
+    throw new Error(`no cave in ${b}`);
+  };
+
+  it.each(['glowwood', 'hayfield'] as const)('throws the jeep up from what is soft in %s', b => {
+    const { high, powers } = inHall(of(b), 69, 1.5, 2.5, 5);
+    expect(powers.bounces).toBeGreaterThan(0);
+    expect(high).toBeGreaterThan(b === 'glowwood' ? 8 : 6);
+  }, 30000);
+
+  it('makes the jeep hop on lava, and carries it on the steps', () => {
+    expect(inHall(of('ember'), 72, 21, 2, 1).powers.bounces).toBeGreaterThan(0);
+    expect(inHall(of('ember'), 78, 12, 2, 2).powers.bounces).toBe(0);
+  }, 30000);
+
+  it('lets it slide on ice', () => {
+    const glide = (b: Biome) => inHall(of(b), 90, 4, 1.2, 0.95, [9, 0, 0]).slowest;
+    expect(glide('snow')).toBeGreaterThan(4.5);
+    expect(glide('badlands')).toBeLessThan(3);
+  }, 30000);
+
+  it('is blown out of the roof with the petals', () => {
+    const c = of('blossom');
+    const { high } = inHall(c, 101, -13, 7);
+    expect(high).toBeGreaterThan(c.hole.ground - c.hall.floor + 3);
+  }, 30000);
+
+  it('gives endless boost at the great crystal, and remembers it', () => {
+    const c = of('meadow');
+    const j = new Vehicle(world);
+    const field = new CaveField(world, j.physics, new Group(), {} as ShadingContext, new Texture(), 1);
+    j.caves = field;
+    const powers = new CavePowers(field, j.physics, j, { sparks: () => {} });
+    let told = '';
+    powers.tell = t => (told = t);
+    j.setPose({ position: [c.deep.x + 3.5, c.deep.floor + 1.5, c.deep.z], quaternion: [0, 0, 0, 1] });
+    field.update(j.x, j.y, j.z, 0);
+    j.update(1 / 60, { throttle: 0, steer: 0 });
+    powers.step(1 / 60, 0, false);
+    powers.step(1 / 60, 0, false);
+    expect(powers.gifts).toBe(1);
+    expect(j.boost.gift).toBeGreaterThan(40);
+    expect(powers.found.has('meadow')).toBe(true);
+    expect(told).toContain('of 13');
+    powers.dispose();
+    field.dispose();
+    j.dispose();
+  }, 30000);
+
+  it('fills the mine with TNT, on its floor and out of the way', () => {
+    const c = of('badlands');
+    const crates = bombsNear(world, c.hall.x, c.hall.z, 60).filter(b => b.y !== undefined);
+    expect(crates.length).toBeGreaterThan(25);
+    for (const b of crates) expect(Math.abs(b.y! - c.hall.floor)).toBeLessThan(4);
+  });
+
+  it('throws the jeep up the jump and out through the roof, onto the land', () => {
+    let out = 0;
+    const tried = caves.slice(0, 10);
+    for (const c of tried) {
+      const v = new Vehicle(world);
+      const field = new CaveField(world, v.physics, new Group(), {} as ShadingContext, new Texture(), 1);
+      v.caves = field;
+      const powers = new CavePowers(field, v.physics, v, { sparks: () => {} });
+      const [x, z] = planAt(c, 65, -13);
+      const h = Math.atan2(c.jump.dx, c.jump.dz) / 2;
+      v.setPose({ position: [x, c.hall.floor + 2.2, z], quaternion: [0, Math.sin(h), 0, Math.cos(h)] });
+      let gone = false;
+      for (let i = 0; i < 480; i++) {
+        field.update(v.x, v.y, v.z, 0);
+        powers.step(1 / 60, i / 60, false);
+        // Boost up the ramp, and then hands off.
+        v.update(1 / 60, { throttle: i > 30 && !gone ? 1 : 0, steer: 0, boost: i > 30 && !v.airborne && !gone });
+        gone ||= !v.under && v.y > c.hole.ground;
+      }
+      if (gone && !v.under) out++;
+      else MISSED.push(`${c.biome} ${gone ? 'fell back in' : 'never out'} (${(v.y - c.hall.floor).toFixed(0)} of ${(c.hole.ground - c.hall.floor).toFixed(0)}, ${Math.hypot(v.x - c.hole.x, v.z - c.hole.z).toFixed(0)} m off)`);
+      powers.dispose();
+      field.dispose();
+      v.dispose();
+    }
+    expect(out, MISSED.join(', ')).toBeGreaterThanOrEqual(tried.length - 1);
+  }, 60000);
 });

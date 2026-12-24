@@ -5,7 +5,7 @@
  */
 import { hash2 } from '../scene/hash';
 import type { Biome } from './biomes';
-import { CAVE_BOUND, CAVE_CELL, nearOpening, planCave, type Cave } from './caves';
+import { CAVE_BOUND, CAVE_CELL, nearOpening, planCave, planSteps, type Cave } from './caves';
 import type { Placed } from './layouts';
 import { STRUCTURES, isCastle, structuresOf, type StructureKind, type StructureSpec } from './structures';
 
@@ -53,10 +53,38 @@ export class Sites {
   private readonly castles = new Map<string, Structure | null>();
   private readonly caves = new Map<string, Cave | null>();
 
+  private planning: { i: number; j: number; steps: Generator<void, Cave | null> } | null = null;
+
   constructor(private readonly land: Land) {}
 
   caveIn(i: number, j: number): Cave | null {
     return cached(this.caves, i, j, () => planCave(this.land, i, j));
+  }
+
+  /**
+   * Works on the caves of the land further ahead for up to `ms`, so that none
+   * has to be found all at once when the land under it is asked for.
+   */
+  planAhead(x: number, z: number, ms: number): void {
+    const t0 = performance.now();
+    if (!this.planning) {
+      const [ci, cj] = [Math.floor(x / CAVE_CELL), Math.floor(z / CAVE_CELL)];
+      for (let r = 0; r <= 2 && !this.planning; r++)
+        for (let i = ci - r; i <= ci + r && !this.planning; i++)
+          for (let j = cj - r; j <= cj + r; j++) {
+            if (this.caves.has(`${i},${j}`)) continue;
+            this.planning = { i, j, steps: planSteps(this.land, i, j) };
+            break;
+          }
+    }
+    const p = this.planning;
+    while (p && performance.now() - t0 < ms) {
+      const s = p.steps.next();
+      if (!s.done) continue;
+      cached(this.caves, p.i, p.j, () => s.value);
+      this.planning = null;
+      return;
+    }
   }
 
   structureIn(i: number, j: number): Structure | null {

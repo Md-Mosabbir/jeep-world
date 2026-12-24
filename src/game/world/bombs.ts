@@ -4,6 +4,8 @@
  * The seed picks the places, so friends find the same ones.
  */
 import { hash2 } from '../scene/hash';
+import { bombsUnder } from './cave-traits';
+import { CAVE_BOUND, type Cave } from './caves';
 import { STRUCTURES, type StructureSpec } from './structures';
 import { piecesOf, type Structure } from './sites';
 
@@ -41,6 +43,8 @@ export interface Bomb {
   up: number;
   z: number;
   yaw: number;
+  /** The floor it stands on, where that isn't the land. */
+  y?: number;
 }
 
 /** What placing them needs to know of the land. */
@@ -51,7 +55,7 @@ export interface BombLand {
   canGrow(x: number, z: number): boolean;
   normalY(x: number, z: number): number;
   waterLevel(x: number, z: number): number;
-  sites: { structuresNear(x: number, z: number, room: number): Structure[] };
+  sites: { structuresNear(x: number, z: number, room: number): Structure[]; cavesNear?(x: number, z: number, room: number): Cave[] };
 }
 
 export const BOMB_CELL = 44;
@@ -139,6 +143,12 @@ export function bombsNear(land: BombLand, x: number, z: number, room: number, ce
   for (let j = cell(z - room); j <= cell(z + room); j++)
     for (let i = cell(x - room); i <= cell(x + room); i++) out.push(...inCell(i, j));
   for (const s of land.sites.structuresNear(x, z, room)) out.push(...bombsAt(s, land.seed));
+  for (const c of land.sites.cavesNear?.(x, z, room + CAVE_BOUND) ?? []) {
+    const key = `cave ${c.x},${c.z}`;
+    let found = cells.get(key);
+    if (!found) cells.set(key, (found = bombsUnder(c)));
+    out.push(...found);
+  }
   return out.filter(b => Math.hypot(b.x - x, b.z - z) < room);
 }
 

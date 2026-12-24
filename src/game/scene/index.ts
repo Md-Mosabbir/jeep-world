@@ -74,6 +74,7 @@ import { Props } from "./props";
 import { Landmarks } from "./landmarks";
 import { FarLand } from "./farland";
 import { PoolView } from "./instance-pool";
+import { CavePowers } from "../effects/cave-powers";
 import { CaveField } from "./cave-field";
 import { SiteField } from "./site-field";
 import { Castles } from "./castles";
@@ -296,6 +297,7 @@ export interface Demo {
   /** The pads that throw you. */
   readonly catapults: CatapultField;
   readonly caves: CaveField;
+  readonly cavePowers: CavePowers;
   /** The race's next checkpoints. */
   readonly gates: Gates;
   /** Puts the jeep down anywhere, with the land there built at once. */
@@ -761,6 +763,7 @@ export async function createDemo(
   );
   const caves = new CaveField(world, vehicle.physics, effects, shading, props.foliage.perlin, MAIN_VIEW_LAYER);
   vehicle.caves = caves;
+  const cavePowers = new CavePowers(caves, vehicle.physics, vehicle, explosions);
   const catapults = new CatapultField(world, vehicle.physics, vehicle, effects, shading, props.foliage.perlin, quality.shadowMap > 0, ({ size, own, x, y, z }) => {
     const big = { small: 0.5, medium: 0.75, large: 1 }[size];
     explosions.sparks(x, y + 0.3, z, Math.round(26 * big) + 10, { colours: [0xfff0d2, 0xffd27a, 0xd8cbdc], speed: 9 + 9 * big, up: 0.5, life: 0.9, size: 0.2, gravity: 10, drag: 1.4, glow: 1.6 });
@@ -927,6 +930,7 @@ export async function createDemo(
     catapults.step(dt, others.touching());
     castles.step(Date.now() / 1000, dt, vehicle.x, vehicle.z);
     const driver = autopilot ? pilot.input(vehicle) : manual;
+    cavePowers.step(dt, Date.now() / 1000, !!driver.horn);
     vehicle.update(dt, driver);
     signaller.step(real, {
       steer: driver.steer,
@@ -946,7 +950,7 @@ export async function createDemo(
         perfects: vehicle.perfectRolls,
         flips: vehicle.flips,
         upright: vehicle.upright,
-        height: vehicle.y - world.height(vehicle.x, vehicle.z),
+        height: Math.max(0, vehicle.y - world.height(vehicle.x, vehicle.z)),
       },
       !autopilot,
     );
@@ -1013,9 +1017,9 @@ export async function createDemo(
       (wetGoal - wet.value) * Math.min(1, dt / (wetGoal > wet.value ? 6 : 35));
     // The jeep is soaked within seconds, also by driving through a lake.
     const lake = world.water(vehicle.x, vehicle.z);
-    const splashed = !!lake && lake.depth > 0 && vehicle.y < world.waterLevel(vehicle.x, vehicle.z) + 0.6;
+    const splashed = !vehicle.under && !!lake && lake.depth > 0 && vehicle.y < world.waterLevel(vehicle.x, vehicle.z) + 0.6;
     rings.update(dt, vehicle.x, vehicle.z, vehicle.speed, splashed && vehicle.y > world.waterLevel(vehicle.x, vehicle.z) - 0.6);
-    const soak = Math.max(wetGoal, splashed ? 1 : 0);
+    const soak = Math.max(vehicle.under ? 0 : wetGoal, splashed ? 1 : 0);
     soaked.value += (soak - soaked.value) * Math.min(1, dt / (soak > soaked.value ? 3 : 14));
     cycle.advance(dt);
     haze.update();
@@ -1052,7 +1056,7 @@ export async function createDemo(
     // Wheel samples every frame (his VisualVehicle update); the picture is redrawn by the job.
     for (let i = 0; i < WHEELS.length; i++) {
       const [wx, wz] = vehicle.toWorld(WHEELS[i]![0], WHEELS[i]![1]);
-      wheelTracks[i]!.update(t, wx, wz, vehicle.contact[i]!);
+      wheelTracks[i]!.update(t, wx, wz, vehicle.contact[i]! && !vehicle.under);
     }
     tracks.focusPoint.set(vehicle.x, vehicle.z);
     placeCamera(real);
@@ -1145,7 +1149,7 @@ export async function createDemo(
   const muddy = () => {
     const water = world.water(vehicle.x, vehicle.z);
     return (
-      !vehicle.airborne && (wet.value > 0.3 || (!!water && water.depth > -0.3))
+      !vehicle.airborne && !vehicle.under && (wet.value > 0.3 || (!!water && water.depth > -0.3))
     );
   };
   const rearWheels: [number, number][] = [
@@ -1237,7 +1241,7 @@ export async function createDemo(
         const [x, z] = vehicle.toWorld(i === 0 ? -0.65 : 0.65, -1.25);
         const p = wheelDust[i]!;
         p[0] = x;
-        p[1] = world.height(x, z) + 0.25;
+        p[1] = (vehicle.under ? vehicle.y - 0.9 : world.height(x, z)) + 0.25;
         p[2] = z;
       }
       // No dust in the air; a burst as the wheels come down after a jump.
@@ -1309,7 +1313,7 @@ export async function createDemo(
           x,
           world.height(x, z) + lift(x, z),
           z,
-          vehicle.airborne ? null : kind,
+          vehicle.airborne || vehicle.under ? null : kind,
           t,
         );
       }
@@ -1380,6 +1384,11 @@ export async function createDemo(
         winding: catapults.load,
         throws: catapults.throws,
         throwLevel: catapults.throwLevel,
+        under: caves.under,
+        chimes: cavePowers.chimes,
+        chimePitch: cavePowers.pitch,
+        bounces: cavePowers.bounces + cavePowers.blows,
+        gifts: cavePowers.gifts,
         tornado: tornado.level,
         tornadoPan: tornado.pan,
       }, dt);
@@ -1640,6 +1649,7 @@ export async function createDemo(
     tornado,
     catapults,
     caves,
+    cavePowers,
     gates,
     teleport(x, z, heading) {
       const far = Math.hypot(x - vehicle.x, z - vehicle.z) > 60;
@@ -1792,6 +1802,7 @@ export async function createDemo(
       toys.dispose();
       tornado.dispose();
       catapults.dispose();
+      cavePowers.dispose();
       caves.dispose();
       friendBodies.dispose();
       balloon.dispose();

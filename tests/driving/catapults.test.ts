@@ -54,8 +54,12 @@ function driveUp(pad: Pad) {
   for (let n = 0; n < 1000 && !t.thrown.length; n++) {
     const left = (pad.x - t.v.x) * Math.sin(way) + (pad.z - t.v.z) * Math.cos(way);
     const goal = Math.max(0, Math.min(7, left * 1.6));
+    // Steers for the middle until it is nearly there.
+    let off = Math.atan2(pad.x - t.v.x, pad.z - t.v.z) - t.v.heading;
+    off -= Math.round(off / (2 * Math.PI)) * 2 * Math.PI;
+    const steer = left > 1.5 ? Math.max(-1, Math.min(1, off * 2)) : 0;
     t.field.step(1 / 60, []);
-    t.v.update(1 / 60, { throttle: t.v.speed < goal ? 0.8 : 0, steer: 0, brake: t.v.speed > goal + 0.8 });
+    t.v.update(1 / 60, { throttle: t.v.speed < goal ? 0.8 : 0, steer, brake: t.v.speed > goal + 0.8 });
   }
   return t;
 }

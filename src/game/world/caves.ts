@@ -11,6 +11,7 @@
  * from it.
  */
 import { hash2 } from '../scene/hash';
+import { POOL, TRAITS } from './cave-traits';
 import type { Biome } from './biomes';
 
 export const CAVE_CELL = 440;
@@ -32,7 +33,7 @@ const COVER = 1.6;
 const STEEP = 0.27;
 /** How far the opened ground reaches out from a mouth, in, and to the sides (m). */
 const DOOR = { out: 5, in: 5.5, side: 11.5 };
-const HOLE = 8.5;
+export const HOLE = 8.5;
 const HOLE_RIM = 2.6;
 /** The ground made by the cave goes on this much past the opened ground, a touch lower. */
 export const APRON = 4;
@@ -85,12 +86,16 @@ export interface Cave {
   hole: { x: number; z: number; ground: number };
   /** The jump up to the hole: where it starts, and the way it goes. */
   jump: { x: number; z: number; dx: number; dz: number };
+  /** Which side of its plan the ways round lie. */
+  side: 1 | -1;
+  /** A hollow in the hall's floor for a lake (m deep), or none. */
+  basin: number;
   /** From the lowest floor to the highest ground over it. */
   low: number;
   high: number;
 }
 
-const JUMP = { long: 20, half: 4.6, high: 8.5 };
+export const JUMP = { long: 21, half: 4.6, high: 7.6, curve: 1.3 };
 
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -105,8 +110,17 @@ const smax = (a: number, b: number, k: number) => -smin(-a, -b, k);
 // ------------------------------------------------------------------ planning
 
 export function planCave(land: CaveLand, i: number, j: number): Cave | null {
+  const steps = planSteps(land, i, j);
+  let s = steps.next();
+  while (!s.done) s = steps.next();
+  return s.value;
+}
+
+/** The same, a few tries at a time. */
+export function* planSteps(land: CaveLand, i: number, j: number): Generator<void, Cave | null> {
   if (hash2(i, j, land.seed + 9100) > SHARE) return null;
   for (let n = 0; n < TRIES; n++) {
+    if (n % 4 === 3) yield;
     const c = tryCave(land, i, j, k => hash2(i, j, land.seed + 9110 + n * 20 + k));
     if (c) return c;
   }
@@ -183,8 +197,9 @@ function tryCave(land: CaveLand, i: number, j: number, h: (k: number) => number)
     for (const [ex2, ez2] of [[0, 0], [dz * 4, -dx * 4], [-dz * 4, dx * 4]] as const) if (land.surface(b[0] + ex2, b[2] + ez2) - b[1] < TUNNEL_TALL + LINTEL) return null;
   }
   const [jx, jz] = at(63, -13);
+  const biome = land.biome(hx, hz);
   return {
-    x, z, dx, dz, seed: Math.floor(h(5) * 1e6), biome: land.biome(hx, hz), mouths: [mouthA, mouthB], parts, hall, deep, hole,
+    x, z, dx, dz, seed: Math.floor(h(5) * 1e6), biome, side, basin: TRAITS[biome].pool ? POOL.depth : 0, mouths: [mouthA, mouthB], parts, hall, deep, hole,
     jump: { x: jx, z: jz, dx, dz }, low: deep.floor, high: Math.max(hole.ground, mouthA.top, mouthB.top, ya + 14, yb + 14) + 5,
   };
 }
@@ -324,6 +339,15 @@ function relief(c: Cave, x: number, y: number, z: number): number {
   return r.layers ? far + r.layers * (0.5 + 0.5 * Math.sin((y + 2.5 * noise3(x / 11, y / 11, z / 11)) * 2.2)) : far;
 }
 
+/** How high the floor climbs the walls: half-pipes in the sand. */
+const BANKS: Partial<Record<Biome, number>> = { desert: 6, snow: 3.4 };
+
+/** From the cave's own plan (along, across) to the land. */
+export function planAt(c: Pick<Cave, 'x' | 'z' | 'dx' | 'dz' | 'side'>, u: number, v: number): [number, number] {
+  const [a, b] = [u - 102, v * c.side];
+  return [c.x + c.dx * a + c.dz * b, c.z + c.dz * a - c.dx * b];
+}
+
 const roomAir = (c: Cave, r: Room, x: number, y: number, z: number): [walls: number, floor: number] => {
   const [ox, oz] = [x - r.x, z - r.z];
   const u = (ox * c.dx + oz * c.dz) / r.along;
@@ -331,7 +355,12 @@ const roomAir = (c: Cave, r: Room, x: number, y: number, z: number): [walls: num
   const w = (y - r.floor - 2) / r.up;
   const far = Math.sqrt(u * u + v * v + w * w);
   // Gently dished, rising to the walls.
-  return [(1 - far) * r.up * 1.25, y - r.floor - 2.2 * smooth(0.62, 1.05, Math.hypot(u, v))];
+  let floor = r.floor + (BANKS[c.biome] ?? 2.2) * smooth(0.6, 1.05, Math.hypot(u, v));
+  if (c.basin && r === c.hall) {
+    const [px, pz] = planAt(c, POOL.u, POOL.v);
+    floor -= c.basin * smooth(POOL.radius, POOL.radius * 0.6, Math.hypot(x - px, z - pz));
+  }
+  return [(1 - far) * r.up * 1.25, y - floor];
 };
 
 /** How far (x, y, z) is from the cave's rock: more than 0 in the open, near enough true close to it. */
@@ -368,7 +397,7 @@ export function air(c: Cave, x: number, y: number, z: number, parts = c.parts): 
     if (clear > 0 && d >= walls - 1.5) d -= relief(c, x, y, z) * clear;
   }
   const top = jumpTop(c, x, z);
-  if (top > -9) d = Math.min(d, y - top);
+  if (top > -Infinity) d = Math.min(d, y - top);
   return d;
 }
 
@@ -377,8 +406,11 @@ function jumpTop(c: Cave, x: number, z: number): number {
   const { jump, hall } = c;
   const [ox, oz] = [x - jump.x, z - jump.z];
   const along = ox * jump.dx + oz * jump.dz;
-  if (along < 0 || along > JUMP.long || Math.abs(ox * jump.dz - oz * jump.dx) > JUMP.half) return -Infinity;
-  return hall.floor + JUMP.high * (along / JUMP.long) ** 1.7;
+  const aside = Math.max(0, Math.abs(ox * jump.dz - oz * jump.dx) - JUMP.half);
+  if (along < 0 || along > JUMP.long + 3 || aside > 7) return -Infinity;
+  // Its sides and its back fall away in rough steps.
+  const rough = aside > 0 || along > JUMP.long ? 1.3 * noise3(x / 1.9, z / 1.9, 5) : 0;
+  return hall.floor + JUMP.high * Math.min(1, along / JUMP.long) ** JUMP.curve - aside * 1.35 - Math.max(0, along - JUMP.long) * 3 - rough;
 }
 
 /** The parts of the tunnels that may matter within `room` metres of a spot. */

@@ -104,6 +104,7 @@ export async function startGame(stage: HTMLElement, { quality, at, onFault }: Ga
   const { demo } = run;
   if (at) demo.teleport(at.x, at.z, at.heading);
   const friends = (session = new Session(demo));
+  demo.cavePowers.tell = text => friends.notify(text);
 
   const resize = new ResizeObserver(() => demo.resize(canvas.clientWidth, canvas.clientHeight));
   resize.observe(canvas);

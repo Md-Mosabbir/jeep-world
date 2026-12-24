@@ -19,6 +19,8 @@ export class BoostMeter {
   level = 1;
   /** How many times faster it burns than usual (races set this). */
   burn = 1;
+  /** Seconds left of a tank that stays full: the great crystals' gift. */
+  gift = 0;
   private dry = false;
 
   /** Advances the meter and says whether boost pushes in this step. */
@@ -28,6 +30,10 @@ export class BoostMeter {
     let rate = airborne ? BOOST.refillAir + (spinning ? BOOST.refillSpin : 0) : BOOST.refillGround;
     if (on && airborne) rate -= BOOST.use * this.burn;
     this.level = Math.min(1, Math.max(0, this.level + rate * dt));
+    if (this.gift > 0) {
+      this.gift -= dt;
+      this.level = 1;
+    }
     if (this.level === 0) this.dry = true;
     return on;
   }

@@ -75,12 +75,20 @@ export interface SoundState {
   /** 0..1 how loud the tornado is here, and which side it is on (-1 left, 1 right). */
   tornado?: number;
   tornadoPan?: number;
+  /** In a cave: how far from daylight, crystals rung (and how high the last), bounces, and great crystals so far. */
+  under?: number;
+  chimes?: number;
+  chimePitch?: number;
+  bounces?: number;
+  gifts?: number;
 }
 
 /** Top speed of each made-up gear, m/s. */
 const GEARS = [6, 12, 19, 27, 36, 60];
 
 export class JeepSound {
+  private drip = 0;
+  private readonly heard = { chimes: -1, bounces: -1, gifts: -1 };
   private engine: {
     saw1: OscillatorNode;
     saw2: OscillatorNode;
@@ -256,6 +264,7 @@ export class JeepSound {
     this.teeth = teeth;
     if (this.throws >= 0 && (s.throws ?? 0) > this.throws) this.hurl(s.throwLevel ?? 0);
     this.throws = s.throws ?? 0;
+    this.cave(s);
     // The tornado: a deep roar that opens up as it comes near, and a howl over it that rises and falls.
     const storm = s.tornado ?? 0;
     const side = 0.7 * (s.tornadoPan ?? 0);
@@ -352,6 +361,33 @@ export class JeepSound {
     // The springs creak as they come back up.
     s.tone({ type: "triangle", freq: 640, freqEnd: 520, level: 0.03 + strength * 0.04, decay: 0.16, delay: 0.09 });
     s.tone({ type: "triangle", freq: 560, freqEnd: 600, level: 0.02 + strength * 0.03, decay: 0.12, delay: 0.24 });
+  }
+
+  /** Drips, crystals that ring, the soft thump of a bounce, and the great crystal's shimmer. */
+  private cave(s: SoundState): void {
+    const y = this.synth;
+    const dark = s.under ?? 0;
+    if (dark > 0.5 && this.clock > this.drip) {
+      this.drip = this.clock + 0.7 + 3.2 * Math.random();
+      const f = 900 + 900 * Math.random();
+      for (const echo of [0, 0.16, 0.34]) y.tone({ freq: f, freqEnd: f * 1.7, level: 0.05 * dark * (1 - echo * 2), decay: 0.07, delay: echo });
+    }
+    const more = (k: 'chimes' | 'bounces' | 'gifts') => {
+      const now = s[k] ?? 0;
+      const grew = this.heard[k] >= 0 && now > this.heard[k];
+      this.heard[k] = now;
+      return grew;
+    };
+    if (more('chimes')) {
+      const f = 1050 + 1300 * (s.chimePitch ?? 0.5);
+      // Glass: a clear tone and two that don't quite fit.
+      for (const [r, l, d] of [[1, 0.09, 1.1], [2.76, 0.045, 0.6], [5.4, 0.02, 0.3]] as const) y.tone({ freq: f * r, level: l, decay: d });
+    }
+    if (more('bounces')) {
+      y.tone({ freq: 120, freqEnd: 330, level: 0.34, decay: 0.28 });
+      y.burst({ colour: "pink", type: "bandpass", freq: 700, freqEnd: 1800, level: 0.14, attack: 0.02, decay: 0.3 });
+    }
+    if (more('gifts')) for (let k = 0; k < 9; k++) y.tone({ freq: 1500 + 260 * k + 120 * Math.random(), level: 0.06, decay: 0.8, delay: k * 0.055 });
   }
 
   private tooth(k: number): void {

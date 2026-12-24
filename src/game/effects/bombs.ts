@@ -149,7 +149,7 @@ export class Bombs {
       const gone = this.spent.get(key);
       if (gone !== undefined && (this.clock - gone < RETURNS || Math.hypot(bomb.x - x, bomb.z - z) < AWAY)) continue;
       this.spent.delete(key);
-      const ground = this.land.height(bomb.x, bomb.z);
+      const ground = bomb.y ?? this.land.height(bomb.x, bomb.z);
       this.live.push({ bomb, key, at: [bomb.x, ground + bomb.up, bomb.z], ground, fuse: null, velocity: [0, 0, 0], spin: 0 });
     }
     this.dirty = true;
@@ -175,7 +175,7 @@ export class Bombs {
     if (v[0] || v[1] || v[2]) {
       v[1] -= 9.8 * dt;
       for (let i = 0; i < 3; i++) at[i]! += v[i]! * dt;
-      b.ground = this.land.height(at[0], at[2]);
+      b.ground = b.bomb.y ?? this.land.height(at[0], at[2]);
       if (at[1] < b.ground) {
         at[1] = b.ground;
         v[1] = Math.abs(v[1]) * 0.35;

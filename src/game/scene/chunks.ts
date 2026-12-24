@@ -19,7 +19,8 @@ import {
 import { mixColour, mixLake, mixWater } from "../world/biomes";
 import { GROUND_SQUARE } from "../physics/physics-world";
 import { CAVE_BOUND, doorway } from "../world/caves";
-import { mixRgb } from "./palette";
+import { CAVE_LOOKS } from "../world/cave-looks";
+import { linear, mixRgb } from "./palette";
 import { LAKE_CELL, isGrassy, type Lake, type World } from "./terrain";
 
 export const CHUNK_SIZE = 64;
@@ -150,7 +151,11 @@ function* chunkSteps(
             ? mixRgb(mixColour(w, "road"), shallow, b / 0.3)
             : mixRgb(shallow, mixLake(w, 1), Math.min(1, (b - 0.3) / 0.6));
       } else if (kind === "dirt") c = mixColour(world.biomes(x, z), "road");
-      else if (kind === "cave") c = mixRgb(mixColour(world.biomes(x, z), "rock"), mixColour(world.biomes(x, z), "rockDark"), mt);
+      else if (kind === "cave") {
+        // The floor of the cave comes out to meet the grass.
+        const [a, b] = CAVE_LOOKS[world.biome(x, z)].floor;
+        c = mixRgb(linear(a), linear(b), mt);
+      }
       else {
         const w = world.biomes(x, z);
         // Badlands rock shows its layers.
