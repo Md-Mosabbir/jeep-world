@@ -15,6 +15,10 @@ export interface PlantSpec {
   tint?: readonly [colour: number, amount: number];
   /** Shines this much: a little by day, fully at night. */
   glow?: number;
+  /** Light that shines from under its cap, by day too: the colour, and how much. */
+  gills?: readonly [colour: number, amount: number];
+  /** Small ones that grow round its foot. */
+  company?: 'toadstools' | 'boletes' | 'inkCaps' | 'emberCaps' | 'paleCaps';
   /** Snow on its upper side. */
   snowy?: boolean;
   /** How much the wind moves it. */
@@ -51,6 +55,19 @@ const rock = (radius: number, top: number, height: number): Blueprint => [
   { at: [0, height / 2 - 0.1, 0], colour: 0, drum: { bottom: radius, top, height: height + 0.2, sides: 9 } },
 ];
 
+/** A mushroom as tall as a tree, one metre high before its size: its stalk, and the cap you can land on. */
+const giant = (stalk: number, cap: number, from: number): Blueprint => [
+  { at: [0, from / 2 - 0.05, 0], colour: 0, drum: { bottom: stalk, top: stalk * 0.8, height: from + 0.1, sides: 7 } },
+  { at: [0, (from + 0.96) / 2, 0], colour: 0, drum: { bottom: cap, top: cap * 0.6, height: 0.96 - from, sides: 9 } },
+];
+const AGARIC = giant(0.115, 0.36, 0.64);
+const PARASOL = giant(0.11, 0.42, 0.82);
+const BOLETE = giant(0.22, 0.39, 0.62);
+const BELL = giant(0.05, 0.22, 0.54);
+const SUNHAT = giant(0.04, 0.26, 0.76);
+/** Two thin stalks. */
+const PAIR: Blueprint = [[-0.065, -0.035], [0.14, 0.125]].map(([x, z]) => ({ at: [x!, 0.38, z!], colour: 0, drum: { bottom: 0.035, top: 0.035, height: 0.8, sides: 6 } }));
+
 export const PLANTS = {
   // --- Meadow
   poppies: { model: 'poppy', size: 1.7, sway: 1, perChunk: 14 },
@@ -60,8 +77,10 @@ export const PLANTS = {
   clover: { model: 'clover', size: 2, sway: 1, perChunk: 14 },
   reeds: { model: 'reed', size: 1.5, tint: [0xc9c23a, 0.45], sway: 1, perChunk: 14 },
   ferns: { model: 'fern', size: 2.2, sway: 0.6, perChunk: 14 },
-  toadstools: { model: 'toadstool', size: 2.2, perChunk: 12, solidFrom: 1.7, solid: stalks(0.6, [-0.1, -0.25, 0.07], [-0.1, 0.26, 0.07], [0.2, 0.05, 0.07]) },
-  boletes: { model: 'bolete', size: 2.2, perChunk: 8, solidFrom: 1.7, solid: stalks(0.5, [-0.12, -0.12, 0.09], [0.21, 0.05, 0.1], [-0.11, 0.19, 0.06]) },
+  toadstools: { model: 'toadstool', size: 2.2, perChunk: 14, solidFrom: 1.7, solid: stalks(0.6, [-0.1, -0.25, 0.07], [-0.1, 0.26, 0.07], [0.2, 0.05, 0.07]) },
+  boletes: { model: 'bolete', size: 2.2, perChunk: 10, solidFrom: 1.7, solid: stalks(0.5, [-0.12, -0.12, 0.09], [0.21, 0.05, 0.1], [-0.11, 0.19, 0.06]) },
+  giantAgaric: { model: 'agaric', size: 4.6, company: 'toadstools', shadows: true, perChunk: 1, solid: AGARIC },
+  giantBolete: { model: 'bolus', size: 3.4, company: 'boletes', shadows: true, perChunk: 1, solid: BOLETE },
   nightLilies: { model: 'spire', size: 1.4, tint: [0x7fe9ff, 0.8], glow: 1, sway: 1.1, perChunk: 8 },
   // --- Desert
   cactus: { model: 'cactus', shadows: true, perChunk: 6, solid: trunk(0.42, 3.5, 0.42, -0.1, 0.2) },
@@ -85,15 +104,18 @@ export const PLANTS = {
   redAgaves: { model: 'agave', size: 1.3, tint: [0xc2543a, 0.6], sway: 0.2, perChunk: 14 },
   emberGrass: { model: 'wisp', size: 1.7, tint: [0xd2512a, 0.6], sway: 1, perChunk: 20 },
   // --- Glow Wood
-  bigMushroom: { model: 'deceiver', tint: [0xd46bd0, 0.45], glow: 0.35, size: 6.5, shadows: true, perChunk: 5, solid: STALKS },
+  bigMushroom: { model: 'deceiver', tint: [0xd46bd0, 0.45], glow: 0.35, gills: [0xff9df2, 0.8], company: 'inkCaps', size: 6.5, shadows: true, perChunk: 5, solid: STALKS },
+  twinCaps: { model: 'deceivers', tint: [0x7a7bff, 0.5], glow: 0.3, gills: [0x8fe0ff, 0.8], company: 'inkCaps', size: 5.5, shadows: true, perChunk: 2, solid: PAIR },
+  moonBell: { model: 'bell', tint: [0x7fe0d0, 0.35], gills: [0x7dffe0, 0.9], company: 'inkCaps', size: 6, shadows: true, perChunk: 2, solid: BELL },
   crystals: { model: 'crystalFan', tint: [0x7de8ff, 0.55], glow: 0.9, size: 1.8, perChunk: 3, solid: trunk(0.32, 0.95, 0.32) },
   roseCrystals: { model: 'crystalShards', tint: [0xc08bff, 0.75], glow: 0.9, size: 2.2, perChunk: 3, solid: trunk(0.23, 0.9, 0.23) },
-  inkCaps: { model: 'inkCap', size: 1.9, tint: [0x6ff0d0, 0.7], glow: 0.7, perChunk: 20, solidFrom: 1.7, solid: stalks(0.8, [-0.1, -0.2, 0.05], [0.22, 0.08, 0.05], [-0.14, 0.22, 0.05]) },
+  inkCaps: { model: 'inkCap', size: 1.9, tint: [0x6ff0d0, 0.7], glow: 0.7, perChunk: 26, solidFrom: 1.7, solid: stalks(0.8, [-0.1, -0.2, 0.05], [0.22, 0.08, 0.05], [-0.14, 0.22, 0.05]) },
   glowLilies: { model: 'spire', size: 1.6, tint: [0x66f0ff, 0.8], glow: 0.9, sway: 1.2, perChunk: 16 },
   deepFerns: { model: 'fern', size: 2.6, tint: [0x3f9fc0, 0.7], sway: 0.6, perChunk: 20 },
   nightViolets: { model: 'violet', size: 3.4, tint: [0xff7be0, 0.5], glow: 0.5, sway: 0.4, perChunk: 14 },
   // --- Blossom Hills
   stoneLantern: { shape: GROWTHS.stoneLantern, solid: GROWTHS.stoneLantern, glow: 1, shadows: true, perChunk: 2 },
+  blushParasol: { model: 'parasol', tint: [0xff9cc8, 0.45], size: 5, shadows: true, perChunk: 1.5, solid: PARASOL },
   petalPoppies: { model: 'poppy', size: 1.6, tint: [0xff8fc4, 0.75], sway: 1, perChunk: 20 },
   whiteIris: { model: 'lily', size: 1.6, tint: [0xfff4fa, 0.8], sway: 1, perChunk: 18 },
   blushClover: { model: 'clover', size: 2.2, tint: [0xd6e86a, 0.6], sway: 1, perChunk: 14 },
@@ -109,9 +131,11 @@ export const PLANTS = {
   violetWisps: { model: 'wisp', size: 1.7, tint: [0x9a6cc0, 0.75], sway: 1, perChunk: 20 },
   voidShards: { model: 'crystalShards', size: 1.4, tint: [0xe58bff, 0.8], glow: 1, perChunk: 10, solidFrom: 1.4, solid: trunk(0.23, 0.9, 0.23) },
   // --- Ember Thicket
-  emberFungus: { shape: GROWTHS.emberFungus, solid: GROWTHS.emberFungus, glow: 1, shadows: true, perChunk: 8 },
+  crimsonAgaric: { model: 'agaric', gills: [0xffa040, 0.85], company: 'emberCaps', size: 7.5, shadows: true, perChunk: 3.5, solid: AGARIC },
+  crimsonParasol: { model: 'parasol', gills: [0xff8a30, 0.55], company: 'emberCaps', size: 8.5, shadows: true, perChunk: 3, solid: PARASOL },
+  emberBell: { model: 'bell', tint: [0xff9a4a, 0.45], gills: [0xffd060, 1], company: 'emberCaps', size: 6.5, shadows: true, perChunk: 2, solid: BELL },
   crimsonFerns: { model: 'fern', size: 2.5, tint: [0xd0203c, 0.85], sway: 0.6, perChunk: 20 },
-  emberCaps: { model: 'inkCap', size: 2, tint: [0xff8a3c, 0.8], glow: 0.8, perChunk: 20, solidFrom: 1.7, solid: stalks(0.8, [-0.1, -0.2, 0.05], [0.22, 0.08, 0.05], [-0.14, 0.22, 0.05]) },
+  emberCaps: { model: 'inkCap', size: 2, tint: [0xff8a3c, 0.8], glow: 0.8, perChunk: 28, solidFrom: 1.7, solid: stalks(0.8, [-0.1, -0.2, 0.05], [0.22, 0.08, 0.05], [-0.14, 0.22, 0.05]) },
   fireLilies: { model: 'spire', size: 1.6, tint: [0xffb02e, 0.8], glow: 0.7, sway: 0.9, perChunk: 14 },
   // --- Cinder Organ
   organPipes: { shape: GROWTHS.organPipes, solid: GROWTHS.organPipes, glow: 1, shadows: true, perChunk: 7 },
@@ -126,7 +150,9 @@ export const PLANTS = {
   // --- Hushwood
   ghostLilies: { model: 'spire', size: 1.6, tint: [0xe8f4ff, 0.9], glow: 0.7, sway: 1.1, perChunk: 14 },
   ashFerns: { model: 'fern', size: 2.5, tint: [0xa8b0a0, 0.85], sway: 0.6, perChunk: 20 },
-  paleCaps: { model: 'toadstool', size: 2.3, tint: [0xe6e2d8, 0.8], perChunk: 18, solidFrom: 1.7, solid: stalks(0.6, [-0.1, -0.25, 0.07], [-0.1, 0.26, 0.07], [0.2, 0.05, 0.07]) },
+  paleCaps: { model: 'toadstool', size: 2.3, tint: [0xe6e2d8, 0.8], perChunk: 24, solidFrom: 1.7, solid: stalks(0.6, [-0.1, -0.25, 0.07], [-0.1, 0.26, 0.07], [0.2, 0.05, 0.07]) },
+  ghostHat: { model: 'sunhat', gills: [0xd8f0ff, 0.6], company: 'paleCaps', size: 7.5, shadows: true, perChunk: 3, solid: SUNHAT },
+  ghostBell: { model: 'bell', gills: [0xd8f0ff, 0.6], company: 'paleCaps', size: 5.5, shadows: true, perChunk: 2, solid: BELL },
   mourningViolets: { model: 'violet', size: 3.3, tint: [0x8a86b8, 0.7], sway: 0.4, perChunk: 14 },
   // --- Stones
   tanRock1: { model: 'sandstone1', tint: [0xb39a72, 0.6], shadows: true, perChunk: 5, sink: 0.3, solid: rock(0.95, 0.5, 1.3) },

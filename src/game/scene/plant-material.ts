@@ -40,13 +40,25 @@ export function plantMaterial(o: KitOptions, pool: InstancePool, spec: PlantSpec
   const own = varying(yaw(normalGeometry as unknown as Node<'vec3'>, extra.x));
   const facing = spec.sway ? mix(vec3(0, 1, 0), own, 0.35).normalize().mul(faceDirection) : own.normalize();
 
+  let glow = spec.glow ? (o.night.mul(0.75).add(0.25).mul(spec.glow) as unknown as Node<'float'>) : null;
+  if (spec.gills) {
+    // Lit from under the cap: what faces down in the upper half, and a breath of it on the stalk.
+    const [hex, amount] = spec.gills;
+    const under = own.normalize().y.smoothstep(-0.1, -0.75).mul(positionLocal.y.smoothstep(0.35, 0.55));
+    const lit = under.max(positionLocal.y.smoothstep(0.05, 0.6).mul(own.normalize().y.abs().oneMinus()).mul(positionLocal.y.smoothstep(0.75, 0.5)).mul(0.25));
+    const shine = varying(lit as unknown as Node<'float'>).mul(amount);
+    colour = mix(colour, vec3(...linear(hex)), shine) as unknown as Node<'vec3'>;
+    const strength = shine.mul(o.night.mul(0.4).add(0.6)) as unknown as Node<'float'>;
+    glow = (glow ? glow.max(strength) : strength) as unknown as Node<'float'>;
+  }
+
   const m = defaultMaterial(o.ctx, {
     colorNode: colour,
     normalNode: facing as unknown as Node<'vec3'>,
     groundY: extra.y,
     side: DoubleSide,
     ...(solid ? { alphaNode: step(0.4, solid) as unknown as Node<'float'> } : {}),
-    ...(spec.glow ? { glowNode: o.night.mul(0.75).add(0.25).mul(spec.glow) as unknown as Node<'float'>, glowGain: 1.7 } : {}),
+    ...(glow ? { glowNode: glow, glowGain: 1.7 } : {}),
   });
   // The shadow has the leaves' outline too, not that of the cards they are drawn on.
   if (solid) m.maskNode = solid.greaterThan(0.4);

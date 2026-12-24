@@ -44,7 +44,7 @@ describe("weather", () => {
     const clear = at(20);
     expect(clear.rain).toBe(0);
     expect(clear.lightning).toBe(0);
-    const storm = at(160);
+    const storm = at(178);
     expect(storm.rain).toBeCloseTo(1, 5);
     expect(storm.lightning).toBeCloseTo(0.9, 5);
     const snow = at(245);

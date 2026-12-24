@@ -32,7 +32,7 @@ function driveAt(parts: Blueprint, { speed = 14, off = 0, scale = 1, sink = 0, y
 }
 
 const spec = (kind: keyof typeof PLANTS): PlantSpec => PLANTS[kind];
-const PLANTED_TREES = ['cactus', 'paleTree', 'pine', 'pineTall', 'twistedTree', 'deadPine', 'pillar', 'bigMushroom'] as const;
+const PLANTED_TREES = ['cactus', 'paleTree', 'pine', 'pineTall', 'twistedTree', 'deadPine', 'pillar', 'bigMushroom', 'twinCaps', 'moonBell', 'giantAgaric', 'giantBolete', 'blushParasol', 'crimsonAgaric', 'crimsonParasol', 'emberBell', 'ghostHat', 'ghostBell'] as const;
 const NEW_SOFT = ['petalPoppies', 'whiteIris', 'blushClover', 'tealFerns', 'jadeReeds', 'sunSpires', 'voidLilies', 'violetWisps', 'crimsonFerns', 'fireLilies', 'ashGrass', 'lavaLilies', 'greyAloes', 'cloudHeap', 'goldLilies', 'pearlViolets', 'sunReeds', 'ghostLilies', 'ashFerns', 'mourningViolets'] as const;
 const SOFT = ['poppies', 'lilies', 'violets', 'daisies', 'clover', 'reeds', 'ferns', 'nightLilies', 'agaves', 'aloes', 'strawGrass', 'desertBloom', 'frostFerns', 'snowdrops', 'frozenReeds', 'torchLilies', 'redAgaves', 'emberGrass', 'glowLilies', 'deepFerns', 'nightViolets', ...NEW_SOFT] as const;
 

@@ -79,6 +79,8 @@ const RAIN_TOP = 60;
 const RAIN_BELOW = 25;
 /** Drops (his 2^11 over a smaller, lower box). */
 const RAIN_COUNT = 12288;
+/** How many of them fall as rain, at its heaviest: enough to see that it rains, and the road through it. Snow uses all. */
+const RAIN_SHARE = 0.35;
 /** Side of a patch of drops that share one ground height, metres, and patches along the square. */
 const PATCH = 2;
 const PATCHES = RAIN_SIZE / PATCH;
@@ -192,7 +194,7 @@ export class RainLines {
       this.snowy.mul(0.7),
     ) as unknown as Node<"vec3">;
     m.opacityNode = mix(
-      float(0.6),
+      float(0.45),
       float(0.95),
       this.snowy,
     ) as unknown as Node<"float">;
@@ -213,7 +215,7 @@ export class RainLines {
   /** Every frame, so rain never hangs in the air. His update: the weather sets how much there is and how it falls. */
   apply(w: WeatherState, dt: number): void {
     const snowRatio = 1 - Math.pow(1 - Math.max(w.snow, 0), 4);
-    this.visibleRatio.value = Math.pow(w.rain, 2);
+    this.visibleRatio.value = Math.pow(w.rain, 2) * lerp(RAIN_SHARE, 1, snowRatio);
     this.length.value = lerp(remapClamp(w.rain, 0, 1, 1, 3), 0.1, snowRatio);
     this.speed = lerp(remapClamp(w.rain, 0, 1, 0.2, 0.4), 0.05, snowRatio);
     this.incline.value = remapClamp(w.wind, 0, 1, 0.1, 0.4);

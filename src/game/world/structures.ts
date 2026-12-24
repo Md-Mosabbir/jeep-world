@@ -143,7 +143,7 @@ export const STRUCTURES = {
   iceFort: { parts: iceFort, plants: ring('iceCrystals', 9, i => 1.5 + 0.9 * Math.abs(Math.sin(i * 2.4))), radius: 18, biomes: ['snow'] },
   temple: { parts: temple(0xd9d2c4, STONE_DARK), sizes: [0.8, 1.1], radius: 16, biomes: ['meadow', 'badlands'] },
   glowTemple: { parts: temple(0x7f9f9a, 0x47386b, 1), sizes: [0.8, 1.1], radius: 16, biomes: ['glowwood'] },
-  mushroomRing: { parts: [], plants: ring('bigMushroom', 8, i => 0.9 + 0.8 * Math.abs(Math.sin(i * 1.9))), radius: 20, biomes: ['glowwood'] },
+  mushroomRing: { parts: [], plants: ring('bigMushroom', 8, i => 0.9 + 0.8 * Math.abs(Math.sin(i * 1.9))).map((p, i) => (i % 2 ? { ...p, kind: i % 4 === 1 ? 'twinCaps' : 'moonBell' } : p)), radius: 20, biomes: ['glowwood'] },
   podVillage: { parts: podVillage, radius: 18, biomes: ['jade'] },
   gateGarden: { parts: gateGarden, plants: ring('stoneLantern', 6, () => 1.1), radius: 18, biomes: ['blossom'] },
   voidSpires: { parts: voidSpires, plants: ring('voidShards', 7, i => 1.6 + (i % 3) * 0.7), radius: 19, biomes: ['hollow'] },

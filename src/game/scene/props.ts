@@ -198,8 +198,17 @@ export class Props {
           let r = h(33);
           for (const [kind, chance] of biome.plants) {
             if (r < chance * d) {
-              if (w.canGrow(x, z) && !isTaken(taken, x, z, 1) && w.normalY(x, z, 1.5) > 0.8)
-                this.plant(owned, solids, kind, x, z, 0.75 + 0.7 * h(34), h(35) * 6.283);
+              if (w.canGrow(x, z) && !isTaken(taken, x, z, 1) && w.normalY(x, z, 1.5) > 0.8) {
+                const scale = 0.75 + 0.7 * h(34);
+                this.plant(owned, solids, kind, x, z, scale, h(35) * 6.283);
+                const { company, size = 1 }: PlantSpec = PLANTS[kind];
+                for (let k = 0; company && k < 2 + 3 * h(36); k++) {
+                  const a = (k + h(37)) * 1.9;
+                  const r = size * scale * (0.2 + 0.09 * (k % 3));
+                  const [cx, cz] = [x + Math.sin(a) * r, z + Math.cos(a) * r];
+                  if (w.canGrow(cx, cz) && Math.abs(w.roadDistance(cx, cz)) > 4.2) this.plant(owned, solids, company, cx, cz, 0.6 + 0.35 * ((k * 0.37 + h(38)) % 1), a * 3);
+                }
+              }
               break;
             }
             r -= chance * d;

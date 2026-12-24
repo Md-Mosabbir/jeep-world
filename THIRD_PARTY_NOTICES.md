@@ -140,7 +140,7 @@ recolour them per biome and draw them with the port of Bruno Simon's material.
 - Stylized Nature MegaKit by Quaternius (flowers, ferns, grasses, agaves,
   pines, bare and twisted trees, rocks):
   https://opengameart.org/content/stylized-nature-megakit
-- Low Poly Mushroom Kit by Asset Quest:
+- Low Poly Mushroom Kit by Asset Quest (every mushroom, small and giant):
   https://opengameart.org/content/low-poly-mushroom-kit
 - Lowpoly Crystals Pack by iPoly3D (crystals, basalt columns):
   https://opengameart.org/content/lowpoly-crystals-pack

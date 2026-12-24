@@ -1,6 +1,6 @@
 /**
- * The big growths of the far lands, built from plain blocks and balls: fungus
- * trees, void coral, basalt organs, heaps of cloud. They stand among the
+ * The big growths of the far lands, built from plain blocks and balls:
+ * void coral, basalt organs, heaps of cloud. They stand among the
  * downloaded plants (plants.ts) and are drawn and hit the same way.
  */
 import type { Blueprint, Part } from './blueprint';
@@ -11,20 +11,6 @@ const ball = (x: number, y: number, z: number, r: number, colour: number, more: 
   return { at: [x, y, z], colour, ball: [r, r * squash, r], ...rest };
 };
 export { ball };
-
-/** A thick stem, a wide cap that hangs over it, and lumps of light on the cap. */
-const emberFungus: Blueprint = [
-  post(0, 0, 3.4, 0.75, 0.5, 0x6d2c3a, 7),
-  post(0.12, 0, 3.4, 0.5, 0.42, 0x7d3340, 7, 3.3),
-  { at: [0.15, 6.4, 0], turn: [0.05, 0, 0.06], colour: 0x9c1420, solid: false, drum: { bottom: 2.9, top: 2.1, height: 1.5, sides: 8 } },
-  { at: [0.2, 7.5, 0], turn: [0.05, 0.3, 0.06], colour: 0xb81d28, solid: false, drum: { bottom: 2.1, top: 0.9, height: 1.1, sides: 8 } },
-  // The skirt of the cap hangs in rags.
-  ...[0, 1, 2, 3, 4].map(i => {
-    const a = i * 1.257 + 0.4;
-    return block(0.15 + Math.sin(a) * 2.45, 5.2 - (i % 2) * 0.35, Math.cos(a) * 2.45, 0.9, 1.3 + (i % 3) * 0.5, 0.22, 0x7a0d1c, { turn: [0, a, 0], solid: false });
-  }),
-  ...[[1.7, 6.9, 1.2, 0.42], [-1.4, 6.7, 1.5, 0.36], [0.4, 5.5, 1.1, 0.4], [-1.2, 5.4, -0.9, 0.34], [1.3, 7.5, -0.9, 0.34]].map(([x, y, z, r]) => ball(x!, y!, z!, r!, 0xffa552, { glow: 1, solid: false })),
-];
 
 /** Branching stems that turn only at right angles, a pale bloom on every tip. */
 const voidCoral: Blueprint = (() => {
@@ -83,4 +69,4 @@ const stoneLantern: Blueprint = [
   ball(0, 3.25, 0, 0.17, 0x9a97a3, { solid: false }),
 ];
 
-export const GROWTHS = { emberFungus, voidCoral, monolith, organPipes, cloudHeap, rockStack, stoneLantern } satisfies Record<string, Blueprint>;
+export const GROWTHS = { voidCoral, monolith, organPipes, cloudHeap, rockStack, stoneLantern } satisfies Record<string, Blueprint>;
