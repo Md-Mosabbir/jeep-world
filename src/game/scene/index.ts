@@ -142,6 +142,7 @@ import { Leaves } from "../effects/leaves";
 import { WindLines } from "../effects/wind-lines";
 import { mixAir, mixColour } from "../world/biomes";
 import { BOMBS } from "../world/bombs";
+import { CatapultField } from "../effects/catapults";
 import { Tornado } from "../effects/tornado";
 import { Toys } from "../effects/toys";
 import { FriendBodies } from "../physics/friends";
@@ -291,6 +292,8 @@ export interface Demo {
   readonly toys: Toys;
   /** The tornado around now, if any. */
   readonly tornado: Tornado;
+  /** The pads that throw you. */
+  readonly catapults: CatapultField;
   /** The race's next checkpoints. */
   readonly gates: Gates;
   /** Puts the jeep down anywhere, with the land there built at once. */
@@ -746,6 +749,12 @@ export async function createDemo(
       leaves.blow(vehicle.x, vehicle.z, 26);
     },
   );
+  const catapults = new CatapultField(world, vehicle.physics, vehicle, effects, shading, props.foliage.perlin, quality.shadowMap > 0, ({ size, own, x, y, z }) => {
+    const big = { small: 0.5, medium: 0.75, large: 1 }[size];
+    explosions.sparks(x, y + 0.3, z, Math.round(26 * big) + 10, { colours: [0xfff0d2, 0xffd27a, 0xd8cbdc], speed: 9 + 9 * big, up: 0.5, life: 0.9, size: 0.2, gravity: 10, drag: 1.4, glow: 1.6 });
+    leaves.blow(x, z, 10 + 14 * big);
+    if (own) camRollSpeed += big * 0.9 * (Math.random() < 0.5 ? -1 : 1);
+  });
   const friendBodies = new FriendBodies(vehicle.physics, vehicle, MASS);
   friendBodies.onBump = ({ x, y, z, speed }) => {
     const hard = Math.min(1, speed / 25);
@@ -880,6 +889,8 @@ export async function createDemo(
     friendBodies.follow(others.followed, dt);
     vehicle.airControl = !autopilot;
     tornado.step(dt, !autopilot);
+    catapults.on = !autopilot && tornado.grips && !tornado.grip.held;
+    catapults.step(dt, others.touching());
     castles.step(Date.now() / 1000, dt, vehicle.x, vehicle.z);
     const driver = autopilot ? pilot.input(vehicle) : manual;
     vehicle.update(dt, driver);
@@ -1332,6 +1343,9 @@ export async function createDemo(
         pace: slowMotion.pace,
         weather: weatherLabel(local.state),
         snow: seasons.state.snow,
+        winding: catapults.load,
+        throws: catapults.throws,
+        throwLevel: catapults.throwLevel,
         tornado: tornado.level,
         tornadoPan: tornado.pan,
       }, dt);
@@ -1519,7 +1533,7 @@ export async function createDemo(
   );
   grass.layout();
   // Compile the rain, the lightning and the fire now, so the first storm or blast does not stall a frame.
-  const weatherMeshes = [rain.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), ...Object.values(toys.meshes), windLines.mesh, ...tornado.meshes];
+  const weatherMeshes = [rain.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), ...Object.values(toys.meshes), windLines.mesh, ...tornado.meshes, ...catapults.meshes];
   const shown = weatherMeshes.map((m) => m.visible);
   for (const m of weatherMeshes) m.visible = true;
   // A layer that fails here is compiled by its first drawing instead.
@@ -1590,6 +1604,7 @@ export async function createDemo(
     others,
     toys,
     tornado,
+    catapults,
     gates,
     teleport(x, z, heading) {
       const far = Math.hypot(x - vehicle.x, z - vehicle.z) > 60;
@@ -1741,6 +1756,7 @@ export async function createDemo(
       bombs.dispose();
       toys.dispose();
       tornado.dispose();
+      catapults.dispose();
       friendBodies.dispose();
       balloon.dispose();
       explosions.dispose();

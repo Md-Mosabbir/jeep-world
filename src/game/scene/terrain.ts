@@ -7,6 +7,7 @@
  * Coordinates: metres, y up. The road runs along +z forever, weaving in x.
  */
 
+import { Catapults } from '../world/catapults';
 import { STRUCTURES, type StructureSpec } from '../world/structures';
 import { SPECS, strongest, weigh, type Biome, type Weights, mixGrass } from '../world/biomes';
 import { CAVE, PAD_REACH, ROOF, STRUCTURE_CELL, Sites, caveCoords, caveCut, caveFloor, type Cave } from '../world/sites';
@@ -154,6 +155,8 @@ export class World {
   private readonly wantedLakes = new Map<number, Lake | null>();
   /** Structures and caves. */
   readonly sites: Sites;
+  /** The pads that throw you. */
+  readonly catapults: Catapults;
 
   constructor(seed = 1337) {
     this.seed = seed;
@@ -161,6 +164,7 @@ export class World {
     this.n2 = new Simplex2(seed + 101);
     this.n3 = new Simplex2(seed + 202);
     this.sites = new Sites(this);
+    this.catapults = new Catapults(this);
   }
 
   /** x of the road's centre line at depth z. Two slow sines and a little noise: it weaves but never loops. */
@@ -282,7 +286,7 @@ export class World {
 
   /** Ground height in metres, with structures' level ground and the caves cut in. */
   height(x: number, z: number): number {
-    let h = this.surface(x, z);
+    let h = this.catapults.levelled(x, z, this.surface(x, z));
     for (const s of this.sites.structuresNear(x, z, 45)) {
       const d = Math.hypot(x - s.x, z - s.z) / s.radius;
       if (d < PAD_REACH) h += (s.level - h) * smooth(PAD_REACH, 1, d);
@@ -484,6 +488,7 @@ export class World {
     if (w && w.d < 1.12) return 'dirt';
     if (this.caveAt(x, z)) return 'cave';
     if (this.built(x, z)) return 'paved';
+    if (this.catapults.covers(x, z, 0.6)) return 'dirt';
     const d = Math.abs(this.roadDistance(x, z));
     if (d < ROAD_HALF_WIDTH + 0.6 + this.n3.noise(x / 3, z / 3) * 0.5) return 'dirt';
     if (normalY < 0.7 + this.n3.noise(x / 9, z / 9) * 0.04) return 'rock';
@@ -531,7 +536,7 @@ export class World {
     const w = this.water(x, z);
     if (w && w.d <= 1.2) return false;
     if (this.sites.structuresNear(x, z, 45).some(s => Math.hypot(x - s.x, z - s.z) < s.radius + 3)) return false;
-    if (this.inCastle(x, z, 78) || this.sites.onWay(x, z, 1.5)) return false;
+    if (this.inCastle(x, z, 78) || this.sites.onWay(x, z, 1.5) || this.catapults.covers(x, z, 3)) return false;
     return !this.caveAt(x, z);
   }
 

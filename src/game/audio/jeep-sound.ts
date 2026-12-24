@@ -17,6 +17,7 @@
  *   ping when it is let go square.
  * - Air-time score: a soft chime each time the jump reaches a new tier, two
  *   rising notes when the landing scores, a falling one after a wipe-out.
+ * - Catapult: a ratchet and a creak that climb as it winds up, then a crack and a rush.
  * - Tornado: a deep roar from its side, and a howl.
  * - Weather: rain on the ground, thunder after each strike, cold wind in snow,
  *   and a faint breeze over the fields the rest of the time.
@@ -67,6 +68,10 @@ export interface SoundState {
   weather: string;
   /** 0..1 how much snow lies on the ground (the season). */
   snow: number;
+  /** 0..1 how far the catapult under the jeep is wound up, throws so far, and how loud the last was. */
+  winding?: number;
+  throws?: number;
+  throwLevel?: number;
   /** 0..1 how loud the tornado is here, and which side it is on (-1 left, 1 right). */
   tornado?: number;
   tornadoPan?: number;
@@ -108,6 +113,8 @@ export class JeepSound {
   private strikes = -1;
   private blasts = -1;
   private knocks = -1;
+  private teeth = 0;
+  private throws = -1;
   private splashIn = 0;
   private clock = 0;
 
@@ -243,6 +250,12 @@ export class JeepSound {
     const gust = 0.6 + 0.4 * Math.sin(this.clock * 0.7) * Math.sin(this.clock * 0.23 + 1);
     b.snow.set(cold * 0.14 * gust, 260 + gust * 180, 0.5);
     b.breeze.set(0.035 * (1 - s.rain) * (1 - cold), 320, 1);
+    // The catapult: one click for each tooth, quicker and higher towards the end.
+    const teeth = Math.floor((s.winding ?? 0) ** 1.4 * 18);
+    if (teeth > this.teeth) this.tooth(teeth / 18);
+    this.teeth = teeth;
+    if (this.throws >= 0 && (s.throws ?? 0) > this.throws) this.hurl(s.throwLevel ?? 0);
+    this.throws = s.throws ?? 0;
     // The tornado: a deep roar that opens up as it comes near, and a howl over it that rises and falls.
     const storm = s.tornado ?? 0;
     const side = 0.7 * (s.tornadoPan ?? 0);
@@ -339,6 +352,22 @@ export class JeepSound {
     // The springs creak as they come back up.
     s.tone({ type: "triangle", freq: 640, freqEnd: 520, level: 0.03 + strength * 0.04, decay: 0.16, delay: 0.09 });
     s.tone({ type: "triangle", freq: 560, freqEnd: 600, level: 0.02 + strength * 0.03, decay: 0.12, delay: 0.24 });
+  }
+
+  private tooth(k: number): void {
+    const s = this.synth;
+    s.burst({ colour: "white", type: "bandpass", freq: 1500 + 1300 * k, level: 0.1 + 0.06 * k, attack: 0.001, decay: 0.03 });
+    s.tone({ type: "triangle", freq: 150 + 210 * k, freqEnd: 140 + 230 * k, level: 0.07 + 0.08 * k, decay: 0.09 });
+  }
+
+  private hurl(level: number): void {
+    if (level < 0.03) return;
+    const s = this.synth;
+    s.tone({ freq: 170, freqEnd: 38, level: 0.65 * level, decay: 0.4 });
+    s.burst({ colour: "white", type: "bandpass", freq: 2300, freqEnd: 500, level: 0.3 * level, attack: 0.002, decay: 0.1 });
+    s.burst({ colour: "pink", type: "bandpass", freq: 420, freqEnd: 1900, level: 0.4 * level, attack: 0.05, decay: 0.9 });
+    // The plate rattles as it settles.
+    for (let i = 0; i < 4; i++) s.tone({ type: "triangle", freq: 330 - 25 * i, freqEnd: 290, level: (0.09 - 0.018 * i) * level, decay: 0.09, delay: 0.24 + 0.24 * i });
   }
 
   /** A thump on leather or metal; with pins, a clatter of wood after it. */

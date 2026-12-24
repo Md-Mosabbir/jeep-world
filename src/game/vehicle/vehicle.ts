@@ -252,6 +252,10 @@ export class Vehicle {
   get motion(): V3 {
     return this.velocity;
   }
+  /** How it turns (rad/s, in the world's axes). */
+  get spinning(): V3 {
+    return v3(this.body.angvel());
+  }
 
   /**
    * A blast at `from` throws it: away from there, and up by the share `lift`.
@@ -459,9 +463,12 @@ export class Vehicle {
     if (climb !== v0[1]) this.body.setLinvel({ x: v0[0], y: climb, z: v0[2] }, true);
 
     if (this.boosting) {
-      let v = add(v3(this.body.linvel()), nose, BOOST_AIR * dt);
+      const before = v3(this.body.linvel());
+      let v = add(before, nose, BOOST_AIR * dt);
       const s = length(v);
-      if (s > MAX_AIR_SPEED) v = v.map(c => (c * MAX_AIR_SPEED) / s) as V3;
+      // Thrown faster than that, boost steers but adds nothing.
+      const most = Math.max(MAX_AIR_SPEED, length(before));
+      if (s > most) v = v.map(c => (c * most) / s) as V3;
       this.body.setLinvel(xyz(v), true);
     }
   }
