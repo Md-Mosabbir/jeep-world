@@ -11,8 +11,10 @@ import { linear } from './palette';
 
 /** One hangs this often along the road, the first at FIRST (m). */
 export const BALLOON_SPACING = 900;
-export const BALLOON_FIRST = 190;
-const HEIGHT = 19;
+export const BALLOON_FIRST = 150;
+/** Its basket's rim over the road, and at least this far over a hill beside it (m). */
+const HEIGHT = 18;
+const OVER_HILL = 13;
 const BANNER = { width: 11, height: 5.5, y: -6.2 };
 
 /** Half widths of the bag from its mouth to its crown. */
@@ -75,9 +77,9 @@ export class Balloon {
     const bz = BALLOON_FIRST + n * BALLOON_SPACING;
     const side = n % 2 ? -1 : 1;
     const t = this.clock;
-    const px = this.world.roadX(bz) + side * (15 + 5 * Math.sin(t * 0.05));
+    const px = this.world.roadX(bz) + side * (12 + 4 * Math.sin(t * 0.05));
     const pz = bz + 9 * Math.sin(t * 0.037);
-    this.root.position.set(px, this.world.height(px, bz) + HEIGHT + 1.6 * Math.sin(t * 0.32), pz);
+    this.root.position.set(px, Math.max(this.world.height(this.world.roadX(bz), bz) + HEIGHT, this.world.height(px, pz) + OVER_HILL) + 1.6 * Math.sin(t * 0.32), pz);
     // The banner looks down the road, to whoever comes along it.
     this.root.rotation.set(0.02 * Math.sin(t * 0.5), Math.PI + 0.22 * Math.sin(t * 0.11) + side * 0.3, 0.025 * Math.sin(t * 0.43));
     this.distance = Math.hypot(px - x, pz - z);
