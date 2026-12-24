@@ -56,7 +56,7 @@ describe('jeep model', () => {
     const b = g.boundingBox!;
     expect(b.max.x).toBeLessThan(1.7);
     expect(b.min.x).toBeGreaterThan(-1.7);
-    expect(b.max.y).toBeLessThan(1);
+    expect(b.max.y).toBeLessThan(1.25); // the aerial's tip
     expect(b.min.y).toBeGreaterThan(-0.95); // nothing below the tyres
     // Wide, out towards the wheels, but nothing past the tyres' outer faces.
     expect(Math.max(b.max.z, -b.min.z)).toBeGreaterThan(0.75);

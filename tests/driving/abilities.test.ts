@@ -74,7 +74,7 @@ describe('air control', () => {
   });
 });
 
-const NO_PAD = { throttle: 0, steer: 0, pitch: 0, active: false, roll: 0, boost: false, drift: false, jump: false, dance: false };
+const NO_PAD = { throttle: 0, steer: 0, pitch: 0, active: false, roll: 0, boost: false, drift: false, jump: false, horn: false, dance: false };
 
 describe('looking around', () => {
   it('turns while held, stays there, and one press puts it back', () => {

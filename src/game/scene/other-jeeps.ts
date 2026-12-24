@@ -7,12 +7,14 @@ import type { Pose } from '../net/protocol';
 import { COLOURS } from '../net/colours';
 import type { Player } from '../net/identity';
 import type { ShadingContext } from './foliage';
+import { JeepDetails, SIGN } from '../vehicle/details';
 import { JeepModel } from './jeep';
 import type { WetLook } from './wet';
 
 interface Other {
   motion: Motion;
   model: JeepModel;
+  details: JeepDetails;
   label: Sprite;
   /** The colour and name now shown. */
   looks: string;
@@ -44,7 +46,7 @@ export class OtherJeeps {
     if (!this.players.has(code)) return;
     let o = this.jeeps.get(code);
     if (!o) {
-      o = { motion: new Motion(), model: new JeepModel(this.data, this.shading, this.wet), label: new Sprite(), looks: '' };
+      o = { motion: new Motion(), model: new JeepModel(this.data, this.shading, this.wet), details: new JeepDetails(), label: new Sprite(), looks: '' };
       // Main view only (the minimap looks down from far above).
       o.label.layers.set(1);
       o.label.renderOrder = 20;
@@ -71,6 +73,19 @@ export class OtherJeeps {
     return best;
   }
 
+  /** The loudest friend's horn here: how loud (0..1), and from which side (-1 left, 1 right) for someone facing along `ahead`. */
+  horn(at: Vector3, ahead: Vector3): { level: number; pan: number } {
+    const best = { level: 0, pan: 0 };
+    for (const { motion: { shown: s } } of this.jeeps.values()) {
+      if (!(s.signs & SIGN.horn)) continue;
+      const [dx, dz] = [s.x - at.x, s.z - at.z];
+      const d = Math.hypot(dx, dz) || 1;
+      const level = 1 / (1 + (d / 45) ** 2);
+      if (level > best.level) Object.assign(best, { level, pan: (0.8 * (dz * ahead.x - dx * ahead.z)) / d / (Math.hypot(ahead.x, ahead.z) || 1) });
+    }
+    return best.level > 0.01 ? best : { level: 0, pan: 0 };
+  }
+
   /** Friends' jeeps, for what they can set off. */
   *touching(): Generator<Toucher> {
     for (const { motion: { shown: s, known } } of this.jeeps.values())
@@ -85,12 +100,14 @@ export class OtherJeeps {
   }
 
   /** `shoved`: how far each one was just knocked from where the line has it. */
-  update(camera: Vector3, tint: Vector3, shoved: (code: string) => V3 | null = () => null): void {
+  update(dt: number, air: { dark: number; rain: number }, camera: Vector3, tint: Vector3, shoved: (code: string) => V3 | null = () => null): void {
     const now = performance.now();
     for (const [code, o] of this.jeeps) {
       const s = o.motion.update(now);
       const by = shoved(code);
       o.model.sync(by ? { ...s, x: s.x + by[0], y: s.y + by[1], z: s.z + by[2] } : s);
+      o.details.step(dt, { x: s.x, z: s.z, heading: headingOf(s.quaternion), signs: s.signs, ...air });
+      o.model.show(o.details);
       o.model.lightTint = tint;
       const { name, colour } = this.players.get(code)!;
       const looks = `${colour} ${name}`;

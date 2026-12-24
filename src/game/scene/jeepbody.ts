@@ -8,7 +8,7 @@
  * trail truck in the dark red and grey of Md's jeep, with a roof rack, a
  * light bar, a snorkel and his wheel as the spare on the tailgate.
  *
- * Model frame: nose along +x, up +y, the car's left side towards +z.
+ * Model frame: nose along +x, up +y, the car's right side towards +z.
  * Every piece is flat shaded and carries a colour (rgb, linear) and a glow
  * value (alpha: 1 for lamps).
  */
@@ -19,6 +19,7 @@ import {
   Curve,
   CylinderGeometry,
   ExtrudeGeometry,
+  IcosahedronGeometry,
   Matrix4,
   Shape,
   TubeGeometry,
@@ -59,7 +60,7 @@ const CARGO = "#b98f5a";
 const HEADLAMP = "#ffe6b3";
 const TAILLAMP = "#ff3a2a";
 const BARLAMP = "#ffd27a";
-const AMBER = "#ffa31a";
+const AMBER = "#ff8f0a";
 const REVERSE = "#f2f2ea";
 const DARK = "#1d1d22";
 const PLATE = "#d9d6c8";
@@ -67,7 +68,15 @@ const HOOK = "#d8432c";
 const SPRING = "#f0a23a";
 
 /** What a face is made of, one number per vertex ("coat"): how it takes the light, see wet.ts. */
-export const COAT = { plain: 0, lacquer: 1, tailLamp: -1 } as const;
+export const COAT = {
+  plain: 0, lacquer: 1,
+  // Lamps that go on and off by themselves, and parts that move (see jeep.ts).
+  tailLamp: -1, blinkLeft: -2, blinkRight: -3, reverseLamp: -4, headLamp: -5, aerial: -6, wiper: -7,
+} as const;
+/** The aerial's foot, and how tall it stands. */
+export const AERIAL = { y: 0.57, height: 0.62 };
+/** The wipers' pivots along z, the point on the glass they turn about, and which way the glass faces. */
+export const WIPERS = { z: [-0.34, 0.03], length: 0.32, at: [0.42, 0.118], glass: [0.777, 0.629] } as const;
 
 type Profile = [number, number][];
 /** A colour per vertex: a hex, "paint" for the gradient, or "own" to keep the piece's colours. */
@@ -89,7 +98,7 @@ class Builder {
   /** Painted vertices: index, then how far up the gradient. */
   private readonly painted: number[] = [];
 
-  add(geo: BufferGeometry, fill: Fill, glow = 0, m?: Matrix4): this {
+  add(geo: BufferGeometry, fill: Fill, glow = 0, m?: Matrix4, as?: number): this {
     let g = geo.index ? geo.toNonIndexed() : geo;
     if (m) g.applyMatrix4(m);
     g.deleteAttribute("normal");
@@ -98,7 +107,13 @@ class Builder {
     const n = g.getAttribute("normal");
     const own = fill === "own" ? g.getAttribute("color") : null;
     const solid = fill === "paint" || own ? null : linear(fill);
-    const coat = fill === "paint" || fill === GLASS ? COAT.lacquer : fill === TAILLAMP ? COAT.tailLamp : COAT.plain;
+    const coat =
+      as ??
+      (fill === "paint" || fill === GLASS ? COAT.lacquer
+      : fill === TAILLAMP ? COAT.tailLamp
+      : fill === REVERSE ? COAT.reverseLamp
+      : fill === HEADLAMP || fill === BARLAMP ? COAT.headLamp
+      : COAT.plain);
     for (let i = 0; i < p.count; i++) {
       const y = p.getY(i);
       this.coat.push(coat);
@@ -417,7 +432,7 @@ export function jeepBody(spare: BufferGeometry | null): BufferGeometry {
 
   // Back: bumper, tail lamps, the spare wheel on the tailgate.
   b.add(box(-1.44, -0.48, -0.58, -1.2, -0.3, 0.58, 0.03), METAL);
-  both(b, (side) => boxZ(-1.3, -0.14, ...zs(side, 0.34, 0.47), -1.26, -0.02, 0.008), TAILLAMP, 1);
+  both(b, (side) => boxZ(-1.3, -0.11, ...zs(side, 0.34, 0.47), -1.26, -0.015, 0.008), TAILLAMP, 1);
   if (spare) {
     spare.scale(WHEEL_SCALE.radial, WHEEL_SCALE.radial, WHEEL_SCALE.width);
     spare.rotateY(Math.PI / 2);
@@ -453,13 +468,19 @@ export function jeepBody(spare: BufferGeometry | null): BufferGeometry {
     b.add(box(x, 0.124, -0.17, x + 0.04, 0.137, 0.17, 0.004), DARK);
   both(b, (side) => boxZ(0.46, 0.08, ...zs(side, 0.39, 0.405), 1.2, 0.092, 0.003), DARK);
   b.add(box(0.405, 0.08, -0.47, 0.42, 0.092, 0.47, 0.003), DARK);
-  // A wiper at the foot of the windscreen.
-  b.add(box(0.33, 0.1, -0.32, 0.37, 0.115, 0.06, 0.004), DARK);
+  // Two wipers at the foot of the windscreen; they swing in the rain.
+  for (const z of WIPERS.z)
+    b.add(box(WIPERS.at[0] - 0.011, WIPERS.at[1] - 0.011, z, WIPERS.at[0] + 0.011, WIPERS.at[1] + 0.011, z + WIPERS.length, 0.003), DARK, 0, undefined, COAT.wiper);
 
   // Headlamps sit in dark bezels; amber indicators and side markers.
   both(b, (side) => lamp(1.352, -0.13, 0.4 * side, 0.1, 1), DARK);
-  both(b, (side) => boxZ(1.355, -0.28, ...zs(side, 0.35, 0.46), 1.385, -0.235, 0.006), AMBER, 1);
-  both(b, (side) => boxZ(1.1, -0.2, ...zs(side, 0.54, 0.558), 1.2, -0.15, 0.004), AMBER, 1);
+  // The nose is +x, so the right-hand side is +z.
+  const blinkers = (make: (side: 1 | -1) => BufferGeometry) => {
+    b.add(make(1), AMBER, 1, undefined, COAT.blinkRight);
+    b.add(make(-1), AMBER, 1, undefined, COAT.blinkLeft);
+  };
+  blinkers((side) => boxZ(1.355, -0.285, ...zs(side, 0.33, 0.48), 1.39, -0.23, 0.006));
+  blinkers((side) => boxZ(1.1, -0.21, ...zs(side, 0.54, 0.565), 1.22, -0.14, 0.004));
 
   // Front bumper: end caps, a winch with its fairlead, red tow hooks, fog lamps and a plate.
   both(b, (side) => boxZ(1.22, -0.5, ...zs(side, 0.56, 0.66), 1.47, -0.28, 0.025), TRIM);
@@ -474,8 +495,8 @@ export function jeepBody(spare: BufferGeometry | null): BufferGeometry {
 
   // Back: lamp housings with stop, indicator and reversing lamps, end caps, plate, hitch, mud flaps.
   both(b, (side) => boxZ(-1.285, -0.3, ...zs(side, 0.32, 0.49), -1.245, 0.0, 0.008), DARK);
-  both(b, (side) => boxZ(-1.3, -0.205, ...zs(side, 0.34, 0.47), -1.262, -0.16, 0.006), AMBER, 1);
-  both(b, (side) => boxZ(-1.3, -0.275, ...zs(side, 0.34, 0.47), -1.262, -0.22, 0.006), REVERSE);
+  blinkers((side) => boxZ(-1.305, -0.21, ...zs(side, 0.335, 0.475), -1.262, -0.125, 0.006));
+  both(b, (side) => boxZ(-1.3, -0.275, ...zs(side, 0.34, 0.47), -1.262, -0.225, 0.006), REVERSE, 1);
   both(b, (side) => boxZ(-1.47, -0.5, ...zs(side, 0.56, 0.66), -1.22, -0.28, 0.025), TRIM);
   b.add(box(-1.46, -0.46, -0.13, -1.445, -0.36, 0.13, 0.005), PLATE);
   b.add(box(-1.58, -0.45, -0.05, -1.43, -0.37, 0.05, 0.01), DARK);
@@ -488,7 +509,17 @@ export function jeepBody(spare: BufferGeometry | null): BufferGeometry {
   cap.rotateX(Math.PI / 2);
   cap.translate(-0.82, -0.12, 0.552);
   b.add(cap, DARK);
-  b.add(box(-0.95, 0.57, -0.455, -0.938, 0.97, -0.443, 0.003), DARK);
+  // The aerial, in short lengths so that it can bend, with a red ball on its tip.
+  const lengths = 5;
+  for (let i = 0; i < lengths; i++) {
+    const [y0, y1] = [i, i + 1].map((k) => AERIAL.y + (AERIAL.height * k) / lengths) as [number, number];
+    const whip = new CylinderGeometry(0.006, 0.007, y1 - y0, 4, 1, true);
+    whip.translate(-0.944, (y0 + y1) / 2, -0.449);
+    b.add(whip, DARK, 0, undefined, COAT.aerial);
+  }
+  const ball = new IcosahedronGeometry(0.034, 1);
+  ball.translate(-0.944, AERIAL.y + AERIAL.height, -0.449);
+  b.add(ball, HOOK, 0, undefined, COAT.aerial);
 
   // Underneath: diffs, a prop shaft, a fuel tank and the exhaust.
   for (const x of [WHEEL.x, -WHEEL.x]) {

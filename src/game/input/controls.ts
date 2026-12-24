@@ -33,6 +33,7 @@ export function toDrive(held: ReadonlySet<Action>, stick: PadState): DriveInput 
     drift: held.has('drift') || pad.drift,
     combo: held.has('combo'),
     jump: held.has('jump') || pad.jump,
+    horn: held.has('horn') || pad.horn,
     dance: {
       forward: leans('danceForward', stick.pitch),
       back: leans('danceBack', -stick.pitch),

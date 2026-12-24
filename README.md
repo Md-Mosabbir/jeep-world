@@ -61,6 +61,7 @@ npm run dev
 | Space | Drift; with A or D in the air, roll |
 | C | Jump. Again in the air: a second hop, or with a direction held, a flip that throws the jeep that way. Hold the opposite direction to cancel the flip and keep the speed |
 | Arrows | Dance like a lowrider: lean forward, back, left or right on the springs; tap to hop, and hold two opposite arrows to stand tall |
+| H | Horn; it flashes the headlamps and makes the jeep hop, and friends nearby hear it |
 | P | Back to the road, or to the last checkpoint in a race |
 | Scroll button | Hold and move the mouse to look around; press once to reset |
 | Esc | Menu |
@@ -70,11 +71,12 @@ npm run dev
 
 All but I, M, F and Esc can be changed under Controls, to other keys or mouse buttons.
 
-Touch screens get a stick to drive with, buttons for boost, drift, jump, dance and rotating in the air, and one to go back to the road. Drag on the right half to look around, and tap there to look ahead again. Pick Low, Medium or High under Graphics in the menu. `?renderer=webgl` or `?quality=low` (or `medium`, `high`) in the address forces a setting.
+Touch screens get a stick to drive with, buttons for boost, drift, jump, dance, the horn and rotating in the air, and one to go back to the road. Drag on the right half to look around, and tap there to look ahead again. Pick Low, Medium or High under Graphics in the menu. `?renderer=webgl` or `?quality=low` (or `medium`, `high`) in the address forces a setting.
 
 ## Out in the world
 
 - **Thirteen lands.** Meadow, desert, snow, badlands and the Glowwood, and eight more: pink Blossom Hills, the green-skied Jade land, the dark Hollow with its pale ground, the red Ember Thicket, the grey Cinder flats, the golden Cloud Sea, the pale Hushwood and the Golden Hayfield, with cut strips full of bales and farms with a turning windmill. Each has its own grass, trees, plants, sky and buildings.
+- **The jeep's own details.** Indicators blink as you turn, with a quiet tick, and both blink if you end up on the roof. It has brake and reversing lamps, headlamps that light the road at night, wipers that swing in the rain and an aerial that whips about. Friends see all of it on your jeep.
 - **Footballs.** Big ones lie about. The harder you hit them, the farther they fly. Friends see where they go.
 - **Bowling.** Alleys with ten pins and a big ball. Push the ball down the lane; the pins are counted and set up again. Pins are each player's own.
 - **Explosives.** TNT crates, fuel barrels, jump mines and boxes of fireworks stand along the road and in the villages. Touch one or land on it: it goes off, sets off its neighbours and throws the jeep. A big blast slows time for a moment (not in races). They come back once you are away.

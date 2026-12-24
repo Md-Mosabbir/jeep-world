@@ -7,7 +7,7 @@ import { World } from '../../src/game/scene/terrain';
 import { Vehicle } from '../../src/game/vehicle';
 
 const flat: World = Object.assign(new World(1), { height: () => 0, roadX: () => 0, roadSlope: () => 0 });
-const pad = { throttle: 0, steer: 0, pitch: 0, active: false, boost: false, drift: false, jump: false, dance: false };
+const pad = { throttle: 0, steer: 0, pitch: 0, active: false, boost: false, drift: false, jump: false, horn: false, dance: false };
 
 const standing = () => {
   const v = new Vehicle(flat);

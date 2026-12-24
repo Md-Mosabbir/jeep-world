@@ -4,6 +4,7 @@
  */
 import type { Quat, V3 } from '../physics/math';
 import { SUSPENSION_REST, WHEEL_RADIUS } from '../vehicle/shape';
+import { SIGN } from '../vehicle/details';
 import type { Pose } from './protocol';
 
 /** How far behind the newest pose it is drawn (ms): two sends, and some for a bumpy line. */
@@ -20,6 +21,8 @@ export interface Shown {
   wheelSpin: number;
   suspension: readonly number[];
   boosting: boolean;
+  /** Horn, indicators and brakes: see SIGN in vehicle/details.ts. */
+  signs: number;
 }
 
 export class Motion {
@@ -29,7 +32,7 @@ export class Motion {
   private last = Number.NaN;
   private readonly rest = [0, 1, 2, 3].map(() => SUSPENSION_REST);
   readonly shown: Shown = {
-    x: 0, y: 0, z: 0, quaternion: [0, 0, 0, 1], steerAngle: 0, wheelSpin: 0, suspension: this.rest, boosting: false,
+    x: 0, y: 0, z: 0, quaternion: [0, 0, 0, 1], steerAngle: 0, wheelSpin: 0, suspension: this.rest, boosting: false, signs: 0,
   };
 
   get known(): boolean {
@@ -74,7 +77,8 @@ export class Motion {
     const dt = Number.isNaN(this.last) ? 0 : Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     s.wheelSpin += (mix(9) / WHEEL_RADIUS) * dt;
-    s.boosting = b[10]! > 0;
+    s.signs = b[10]! & 31;
+    s.boosting = (s.signs & SIGN.boost) > 0;
     // Kept to what a spring can do, whatever was sent.
     s.suspension = [11, 12, 13, 14].map(i => Math.min(1, Math.max(0, mix(i))));
     return s;

@@ -132,6 +132,7 @@ export class Vehicle {
   private lying = 0;
   private righting = 0;
   private jumpHeld = false;
+  private hornHeld = false;
   /** The driver turned the jeep during this jump, so it no longer levels itself. */
   private steered = false;
   private turnsThisJump = 0;
@@ -313,6 +314,8 @@ export class Vehicle {
     const dt = STEP;
     const t = v3(this.body.translation());
     this.physics.focus(t[0], t[2]);
+    if (input.horn && !this.hornHeld) this.dance.hop();
+    this.hornHeld = !!input.horn;
     this.dance.step(dt, input.dance);
     this.dance.lift.forEach((l, i) => {
       this.wheels.setWheelSuspensionRestLength(i, SUSPENSION_REST + PRELOAD + l);

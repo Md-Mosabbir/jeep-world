@@ -200,7 +200,7 @@ export class Session {
     if (!this.room || this.room.players.length === 0) return;
     const v = this.demo.vehicle;
     const r = (n: number) => Math.round(n * 1000) / 1000;
-    this.room.sendPose([Math.round(performance.now()), v.x, v.y, v.z, ...v.quaternion, v.steerAngle, v.speed, v.boosting ? 1 : 0, ...v.suspension].map(r));
+    this.room.sendPose([Math.round(performance.now()), v.x, v.y, v.z, ...v.quaternion, v.steerAngle, v.speed, this.demo.signs, ...v.suspension].map(r));
   }
 
   private refresh(): void {
@@ -368,7 +368,8 @@ export class Session {
     const held = !!this.run && performance.now() < this.run.goAt;
     const parked = held || !this.playing;
     this.demo.setAutopilot(!this.playing && !this.run && this.view.players.length === 0);
-    this.demo.setInput(parked ? PARKED : this.input);
+    // The horn works on the starting grid too.
+    this.demo.setInput(parked ? { ...PARKED, horn: this.input.horn } : this.input);
   }
 
   private bye = () => this.room?.close();

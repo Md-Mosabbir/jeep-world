@@ -18,6 +18,7 @@ export interface PadState {
   boost: boolean;
   drift: boolean;
   jump: boolean;
+  horn: boolean;
   /** Held: the stick leans the jeep instead of driving it. */
   dance: boolean;
 }
@@ -50,6 +51,7 @@ export function stickToDrive(dx: number, dy: number): { throttle: number; steer:
 const BOLT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>';
 const DRIFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20c1-7 5-6 7-9s1-6 7-7"/><path d="M11 21c1-5 4-5 6-8s2-3 4-4"/></svg>';
 const JUMP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
+const HORN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l7 5V5l-7 5z"/><path d="M18 9c1.5 2 1.5 4 0 6"/></svg>';
 const DANCE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15 20 8M6 14v6M17 9v11"/><circle cx="6" cy="20" r="1.5"/><circle cx="17" cy="20" r="1.5"/></svg>';
 
 const TURN_LEFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v5h5"/><path d="M4.5 10a8 8 0 1 1-.4 4"/></svg>';
@@ -66,7 +68,7 @@ export interface PadSink {
 }
 
 export const restingPad = (): PadState => ({
-  throttle: 0, steer: 0, pitch: 0, active: false, roll: 0, boost: false, drift: false, jump: false, dance: false,
+  throttle: 0, steer: 0, pitch: 0, active: false, roll: 0, boost: false, drift: false, jump: false, horn: false, dance: false,
 });
 
 export function mountTouchPad(stage: HTMLElement, sink: PadSink): { show(on: boolean): void; dispose(): void } {
@@ -109,6 +111,7 @@ export function mountTouchPad(stage: HTMLElement, sink: PadSink): { show(on: boo
     buttons.append(b);
     return b;
   };
+  const horn = make('is-horn', 'Horn', HORN);
   const dance = make('is-dance', 'Dance', DANCE);
   const jump = make('is-jump', 'Jump', JUMP);
   const drift = make('is-drift', 'Drift', DRIFT);
@@ -244,6 +247,7 @@ export function mountTouchPad(stage: HTMLElement, sink: PadSink): { show(on: boo
   hold(drift, on => (state.drift = on));
   hold(boost, on => (state.boost = on));
   hold(jump, on => (state.jump = on));
+  hold(horn, on => (state.horn = on));
   hold(dance, on => (state.dance = on));
   hold(rollLeft, on => (state.roll += on ? 1 : -1));
   hold(rollRight, on => (state.roll -= on ? 1 : -1));

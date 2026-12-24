@@ -18,6 +18,7 @@ export interface DriveInput {
   roll?: number;
   /** Jumps once per press. */
   jump?: boolean;
+  horn?: boolean;
   /** Pumps the springs up and down, like a lowrider. */
   dance?: Moves;
 }

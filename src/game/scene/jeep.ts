@@ -19,16 +19,20 @@ import {
   MeshLambertNodeMaterial,
   Quaternion,
   Vector3,
+  Vector4,
 } from "three/webgpu";
 import {
   attribute,
   color,
+  cos,
+  cross,
   mix,
   positionLocal,
   positionWorld,
   renderGroup,
   sin,
   smoothstep,
+  step,
   uniform,
   vec3,
   vec4,
@@ -36,11 +40,14 @@ import {
 import type { Node } from "three/webgpu";
 import type { Vehicle } from "../vehicle";
 import { LIGHT, defaultMaterial, type ShadingContext } from "./foliage";
+import type { JeepDetails } from "../vehicle/details";
 import {
+  AERIAL,
   BODY_WIDEN,
   COAT,
   WHEEL,
   WHEEL_SCALE,
+  WIPERS,
   coilover,
   jeepBody,
   paintBody,
@@ -205,6 +212,10 @@ export class JeepModel {
   readonly dirt = uniform(0).setGroup(renderGroup);
   /** The tail lamps: 0 dim, 1 braking. */
   readonly brake = uniform(0).setGroup(renderGroup);
+  /** The other lamps, 0..1: left and right indicators, reversing lamps, headlamps. */
+  private readonly lamps = uniform(new Vector4()).setGroup(renderGroup);
+  /** The aerial's bend along and across, and the wipers' swing. */
+  private readonly moving = uniform(new Vector3()).setGroup(renderGroup);
   private readonly contact: ContactShadow | null;
   /** The jeep's height in the world, so the mud sits on the lower body. */
   private readonly base = uniform(0).setGroup(renderGroup);
@@ -230,7 +241,13 @@ export class JeepModel {
 
     const c = attribute<"vec4">("color", "vec4");
     const coat = attribute<"float">("coat", "float");
-    const tail = coat.negate().clamp(0, 1);
+    /** 1 on parts of that kind, 0 elsewhere. */
+    const is = (kind: number) => step(coat.sub(kind).abs(), 0.5);
+    const tail = is(COAT.tailLamp);
+    const [left, right, back, head] = [is(COAT.blinkLeft), is(COAT.blinkRight), is(COAT.reverseLamp), is(COAT.headLamp)];
+    // Indicators and reversing lamps are plain glass until they are lit.
+    const signal = left.mul(this.lamps.x).add(right.mul(this.lamps.y)).add(back.mul(this.lamps.z));
+    const lit = left.add(right).add(back).oneMinus().add(signal);
     // Mud: thickest at the wheels and sills, splashed up the sides in streaks.
     const streaks = sin(positionLocal.x.mul(9.1))
       .mul(sin(positionLocal.z.mul(6.3).add(positionLocal.y.mul(4.7))))
@@ -238,7 +255,9 @@ export class JeepModel {
       .add(0.75);
     const low = smoothstep(1.15, 0.2, positionWorld.y.sub(this.base));
     const mud = low.mul(streaks).mul(this.dirt).mul(c.a.oneMinus()).clamp(0, 0.9);
-    const paint = mix(c.rgb, vec3(0.11, 0.07, 0.035), mud).mul(this.tint);
+    // An indicator that is off is dark glass, so that it can be seen to blink.
+    const unlit = left.add(right).mul(lit.oneMinus()).mul(0.6).oneMinus();
+    const paint = mix(c.rgb, vec3(0.11, 0.07, 0.035), mud).mul(this.tint).mul(unlit);
     let m: MeshLambertNodeMaterial;
     if (shading) {
       // His shadows lean purple; on the car that turned the grey trim blue,
@@ -250,9 +269,12 @@ export class JeepModel {
       ) as unknown as Node<"vec3">;
       m = defaultMaterial({ ...shading, shadowColor }, {
         colorNode: paint as unknown as Node<"vec3">,
-        glowNode: c.a as unknown as Node<"float">,
+        glowNode: c.a.mul(lit) as unknown as Node<"float">,
         // Tail lamps burn low until the brakes are on.
-        glowGain: mix(1.6, mix(0.85, 3.4, this.brake), tail) as unknown as Node<"float">,
+        glowGain: mix(1.6, mix(0.85, 3.4, this.brake), tail)
+          .add(back.mul(this.lamps.z).mul(1.2))
+          .sub(left.add(right).mul(0.75)) // brighter, and amber turns to peach
+          .add(head.mul(mix(-0.7, 1.7, this.lamps.w))) as unknown as Node<"float">,
         groundY: this.base.add(WHEEL.y - WHEEL.r) as unknown as Node<"float">,
         ...(wet ? { finish: jeepCoat(wet, coat.clamp(0, 1) as unknown as Node<"float">) } : {}),
       });
@@ -260,8 +282,9 @@ export class JeepModel {
       m = new MeshLambertNodeMaterial();
       m.colorNode = vec4(paint, 1);
       // Lamps glow.
-      m.emissiveNode = c.rgb.mul(c.a).mul(1.5);
+      m.emissiveNode = c.rgb.mul(c.a).mul(lit).mul(1.5);
     }
+    m.positionNode = this.move(is);
     this.material = m;
     this.body.rotation.y = -Math.PI / 2;
     this.root.add(this.body);
@@ -345,6 +368,30 @@ export class JeepModel {
   /** Repaints the body; trim, lamps and wheels keep their colours. */
   setPaint(hex: string): void {
     paintBody(this.painted, hex);
+  }
+
+  /** Bends the aerial, more towards its tip, and turns the wipers on the glass. */
+  private move(is: (kind: number) => Node<"float">): Node<"vec3"> {
+    const p = positionLocal;
+    const up = p.y.sub(AERIAL.y).div(AERIAL.height).clamp(0, 1.1);
+    const bend = vec3(this.moving.x, this.moving.x.abs().add(this.moving.y.abs()).mul(-0.35), this.moving.y).mul(up.mul(up));
+    const [z0, z1] = WIPERS.z.map((z) => z * BODY_WIDEN) as [number, number];
+    const pivot = vec3(WIPERS.at[0], WIPERS.at[1], mix(z0, z1, step(z1 - 0.01, p.z)));
+    const glass = vec3(WIPERS.glass[0], WIPERS.glass[1], 0);
+    const arm = p.sub(pivot);
+    const angle = this.moving.z.mul(-1.75);
+    const turned = arm.mul(cos(angle)).add(cross(glass, arm).mul(sin(angle))).add(glass.mul(glass.dot(arm)).mul(cos(angle).oneMinus()));
+    return p
+      .add(bend.mul(is(COAT.aerial)))
+      .add(pivot.add(turned).sub(p).mul(is(COAT.wiper))) as unknown as Node<"vec3">;
+  }
+
+  /** Lights its lamps, and moves its aerial and wipers. */
+  show(d: JeepDetails): void {
+    this.brake.value = d.brake;
+    this.lamps.value.set(d.left, d.right, d.reverse, d.head);
+    // Across is to the left in the details, and +z is the model's right.
+    this.moving.value.set(d.whip.along, -d.whip.across, d.wiper);
   }
 
   /** Copies the vehicle's pose onto the model. */

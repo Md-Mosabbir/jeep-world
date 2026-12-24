@@ -5,6 +5,8 @@
  *
  * - Engine: two detuned saws and a sub, through a low-pass that opens with
  *   load; the pitch climbs through five made-up gears and drops on each shift.
+ * - Horn: two notes held together (horn.ts), a friend's from its own side; the
+ *   indicators' relay ticks quietly.
  * - Boost: a rushing band of noise over the engine.
  * - Tyres: gravel rumble with speed, a squeal when sliding or braking hard,
  *   mud splashes in puddles.
@@ -19,6 +21,7 @@
  * - Weather: rain on the ground, thunder after each strike, cold wind in snow,
  *   and a faint breeze over the fields the rest of the time.
  */
+import { Horn } from "./horn";
 import { clamp01, type Bed, type Synth } from "./synth";
 
 export interface SoundState {
@@ -42,6 +45,11 @@ export interface SoundState {
   scored?: number;
   wiped?: boolean;
   muddy: boolean;
+  /** The jeep's own horn, and the loudest friend's (0..1, and from which side). */
+  horn?: boolean;
+  friendHorn?: { level: number; pan: number };
+  /** Clicks of the indicators' relay so far. */
+  clicks?: number;
   /** 0..1 */
   rain: number;
   /** Blasts so far, and how loud the last one is here (0..1). */
@@ -103,7 +111,14 @@ export class JeepSound {
   private splashIn = 0;
   private clock = 0;
 
-  constructor(private readonly synth: Synth) {}
+  private clicks = -1;
+  private readonly horn: Horn;
+  private readonly friendHorn: Horn;
+
+  constructor(private readonly synth: Synth) {
+    this.horn = new Horn(synth);
+    this.friendHorn = new Horn(synth, 0.89);
+  }
 
   /** Plays the current gear and the levels for this state. dt in seconds. */
   update(s: SoundState, dt: number): void {
@@ -138,6 +153,15 @@ export class JeepSound {
     e.filter.frequency.setTargetAtTime(260 + rev * 500 + load * 900, t, 0.08);
     e.gain.gain.setTargetAtTime(0.11 + load * 0.08 + rev * 0.04, t, 0.08);
     b.boost.set(s.boosting ? 0.16 : 0, s.boosting ? 1500 + v * 20 : 900, 0.15);
+
+    // --- Horn and indicators --------------------------------------------------
+    this.horn.set(s.horn ? 0.1 : 0, 0, s.pace);
+    this.friendHorn.set(0.1 * (s.friendHorn?.level ?? 0), s.friendHorn?.pan ?? 0, s.pace);
+    const clicks = s.clicks ?? 0;
+    // Tick, tock: the relay's two clicks differ a little.
+    if (this.clicks >= 0 && clicks > this.clicks)
+      synth.burst({ colour: "white", type: "bandpass", freq: clicks % 2 ? 2900 : 2200, q: 5, level: 0.09, attack: 0.001, decay: 0.022 });
+    this.clicks = clicks;
 
     // --- Tyres and air --------------------------------------------------------
     b.wind.set(Math.min(0.32, (v / 32) ** 2 * 0.22 + (s.airborne ? 0.08 : 0)), 350 + v * 28, 0.2);
@@ -236,6 +260,8 @@ export class JeepSound {
 
   /** Stops every sound this made (the synth stays). */
   stop(): void {
+    this.horn.stop();
+    this.friendHorn.stop();
     if (this.engine) {
       for (const o of [this.engine.saw1, this.engine.saw2, this.engine.sub]) o.stop();
       this.engine.gain.disconnect();

@@ -265,6 +265,8 @@ export interface ShadingContext {
   lightColor?: Node<"vec3">;
   /** Colour shadows are mixed towards; his day preset when left out. */
   shadowColor?: Node<"vec3">;
+  /** Ours: light from the jeep's headlamps, added to all of it. */
+  headlight?: Node<"vec3">;
 }
 
 export interface DefaultMaterialParams {
@@ -355,6 +357,7 @@ export function defaultMaterial(
         max(core, drop, p.shadowNode ?? float(0)).clamp(0, 1),
       ),
     );
+    if (ctx.headlight) out.addAssign(mix(base, vec3(luminance(base)), 0.45).mul(ctx.headlight)); // some of it whatever the colour, or blue grass would stay dark
     // Glow: divided by its brightness as in his emissive materials, so red shines as much as yellow.
     if (p.glowNode)
       out.assign(mix(out, base.div(luminance(base).max(0.35)).mul(p.glowGain ?? 1.5), p.glowNode.clamp(0, 1)));

@@ -15,6 +15,8 @@ into levels and pitches, and `page-sound.ts` ties it to the page.
 | Engine | Two slightly detuned sawtooth waves and a triangle sub an octave down, through soft clipping and a low-pass filter that opens with throttle. The pitch climbs through six made-up gears. |
 | Gear change | A short dip in pitch and level, and a low click. |
 | Boost | A band of white noise that rises over the engine. |
+| Horn | Two notes held together, each a pair of slightly detuned sawtooth waves, with a bump around 1.5 kHz. A friend's horn is a little lower, comes from its own side, and gets duller and quieter further away. |
+| Indicators | A very short click of filtered noise each time the relay goes over. |
 | Gravel | Brown noise through a low-pass, louder with speed while the wheels touch the ground. |
 | Skid | White noise through a band-pass, louder with sideways slide or hard braking, panned to the side of the slide. |
 | Mud splash | Short bursts of filtered noise in puddles. |

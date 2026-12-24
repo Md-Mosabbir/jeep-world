@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cleanCode, cleanName, newCode, withFriend } from '../../src/game/net/identity';
+import { SIGN } from '../../src/game/vehicle/details';
 import { Motion, DELAY_MS } from '../../src/game/net/motion';
 import { parse } from '../../src/game/net/protocol';
 import { Room, SILENT_MS } from '../../src/game/net/room';
@@ -170,6 +171,18 @@ describe('messages', () => {
 });
 
 describe('friends’ jeeps between poses', () => {
+  it('shows a friend’s horn, brakes and indicators', () => {
+    const m = new Motion();
+    const at = (t: number, signs: number) => [t, 0, 0, 0, 0, 0, 0, 1, 0, 0, signs, 0.3, 0.3, 0.3, 0.3];
+    m.add(at(0, 0), 0);
+    m.add(at(66, SIGN.horn | SIGN.left), 66);
+    expect(m.update(66 + DELAY_MS).signs).toBe(SIGN.horn | SIGN.left);
+    expect(m.shown.boosting).toBe(false);
+    m.add(at(132, SIGN.boost | SIGN.brake), 132);
+    expect(m.update(132 + DELAY_MS).signs).toBe(SIGN.boost | SIGN.brake);
+    expect(m.shown.boosting).toBe(true);
+  });
+
   it('moves evenly although poses come in steps with uneven delays', () => {
     const m = new Motion();
     const at = (t: number) => [t, t / 50, 0, 0, 0, 0, 0, 1, 0, 20, 0, 0.1, 0.8, 0.1, 9];

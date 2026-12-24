@@ -53,6 +53,10 @@ folio-2025, and include material taken from it:
   ribbons, their rotation matrix and gradient colours), the speed lines from
   `View.js`, and the stronger engine and higher top speed from
   `Physics/PhysicsVehicle.js` (in `src/game/scene/vehicle.ts`).
+- `src/game/vehicle/details.ts` follows his `World/VisualVehicle.js` in
+  blinking the indicators while the car turns and finishing the last blink,
+  and the horn's little hop follows `honk()` in his `Player.js`. The code, the
+  lamps and the horn's sound are our own.
 - `src/game/scene/vehicle.ts` also follows his self-righting from
   `Physics/PhysicsVehicle.js` and `Player.js`: when the car lies on its side
   or roof for a moment, an upward impulse plus a turn about its long axis

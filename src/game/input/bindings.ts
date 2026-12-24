@@ -10,6 +10,7 @@ export const ACTIONS = {
   rollRight: { label: 'Roll right', keys: ['KeyE'] },
   combo: { label: 'Secondary rotation: hold with steer left or right in the air', keys: ['ShiftLeft', 'ShiftRight'] },
   jump: { label: 'Jump', keys: ['KeyC'] },
+  horn: { label: 'Horn', keys: ['KeyH'] },
   danceForward: { label: 'Dance: lean forward', keys: ['ArrowUp'] },
   danceBack: { label: 'Dance: lean back', keys: ['ArrowDown'] },
   danceLeft: { label: 'Dance: lean left', keys: ['ArrowLeft'] },

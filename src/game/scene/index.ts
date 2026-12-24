@@ -59,6 +59,8 @@ import { Dust } from "./dust";
 import { Fireflies } from "./fireflies";
 import { GrassRings, grassFieldFade } from "./grass";
 import { Gates } from "./gates";
+import { Headlights } from "./headlights";
+import { JeepDetails, SIGN, Signaller } from "../vehicle/details";
 import { JeepModel } from "./jeep";
 import { OtherJeeps } from "./other-jeeps";
 import { PALETTE, linear } from "./palette";
@@ -321,6 +323,8 @@ export interface Demo {
    * gets, while active() says sound is on (off during bench runs).
    */
   setSound(play: ((s: SoundState, dt: number) => void) | null, active?: () => boolean): void;
+  /** What the jeep tells its friends: horn, indicators and so on (SIGN in vehicle/details.ts). */
+  readonly signs: number;
   /** The jeep itself: where it is, its boost meter, its physics. */
   readonly vehicle: Vehicle;
   /** For tests and screenshots. */
@@ -492,6 +496,7 @@ export async function createDemo(
 
   // Bruno's shading needs our sun direction, our fog and a ground colour for the bounce light.
   const groundTint = uniform(new Vector3(...linear(PALETTE.grassDark))).setGroup(renderGroup);
+  const headlights = new Headlights();
   const shading: ShadingContext = {
     lightDir: cycle.lightDir,
     fogFactor,
@@ -499,6 +504,7 @@ export async function createDemo(
     bounceColor: groundTint,
     lightColor: cycle.light,
     shadowColor: cycle.shadow,
+    headlight: headlights.node,
   };
   const ground = new Group();
   // Bruno's floor (folio-2025 Floor.js): his shading, with the ground under the grass in shade.
@@ -642,10 +648,15 @@ export async function createDemo(
     cycle.night,
     quality.radius >= 3 ? 140 : 90,
   );
-  const jeep = new JeepModel(await jeepData, shading, jeepWet);
+  // Its own lamps light what is around it, not itself.
+  const jeep = new JeepModel(await jeepData, { ...shading, headlight: undefined }, jeepWet);
   scene.add(jeep.root);
   grassMask.add(jeep.body);
   let masked: JeepModel | null = null;
+  const details = new JeepDetails();
+  const signaller = new Signaller();
+  /** What every jeep's lamps and wipers go by. */
+  const air = { dark: 0, rain: 0 };
   const others = new OtherJeeps(scene, await jeepData, shading, jeepWet);
   const gates = new Gates(scene, world);
   const boost = new Boost(scene as unknown as Group);
@@ -855,6 +866,7 @@ export async function createDemo(
   /** Set while the page is paused: each stepped frame then moves the world by one 60 Hz frame. */
   let held = false;
   const _jeepScreen = new Vector3();
+  const _ahead = new Vector3();
   const beforeBatch = (t: number) => {
     const real = held
       ? 1 / 60
@@ -869,12 +881,16 @@ export async function createDemo(
     vehicle.airControl = !autopilot;
     tornado.step(dt, !autopilot);
     castles.step(Date.now() / 1000, dt, vehicle.x, vehicle.z);
-    vehicle.update(
-      dt,
-      autopilot
-        ? pilot.input(vehicle)
-        : manual,
-    );
+    const driver = autopilot ? pilot.input(vehicle) : manual;
+    vehicle.update(dt, driver);
+    signaller.step(real, {
+      steer: driver.steer,
+      horn: !!driver.horn,
+      braking: vehicle.braking,
+      boosting: vehicle.boosting,
+      upright: vehicle.upright > 0.35,
+      falling: Math.abs(vehicle.verticalSpeed) > 1.5,
+    });
     const bestBefore = airScore.view.best;
     airScore.update(
       dt,
@@ -972,9 +988,14 @@ export async function createDemo(
       lc.g * sun.intensity + hc.g * hemi.intensity,
       lc.b * sun.intensity + hc.b * hemi.intensity,
     );
-    jeep.brake.value += ((vehicle.braking ? 1 : 0) - jeep.brake.value) * Math.min(1, dt * 14);
+    const { night } = cycle.state;
+    air.dark = Math.max(remapClamp(night, 0.3, 0.65, 0, 1), 0.8 * tornado.storm);
+    air.rain = w.rain;
+    details.step(dt, { x: vehicle.x, z: vehicle.z, heading: vehicle.heading, signs: signaller.signs, ...air });
+    jeep.show(details);
     jeep.sync(vehicle);
-    others.update(camera.position, jeep.lightTint, (code) => friendBodies.offset(code));
+    headlights.aim(vehicle.x, vehicle.y, vehicle.z, jeep.root.quaternion, details, air.dark);
+    others.update(real, air, camera.position, jeep.lightTint, (code) => friendBodies.offset(code));
     const friend = others.nearest(vehicle.x, vehicle.z);
     if (friend !== masked) {
       if (masked) grassMask.remove(masked.body);
@@ -1298,6 +1319,9 @@ export async function createDemo(
         scored: airScore.view.scored,
         wiped: !!airScore.view.result?.wiped,
         muddy: muddy(),
+        horn: (signaller.signs & SIGN.horn) > 0,
+        friendHorn: others.horn(camera.position, camera.getWorldDirection(_ahead)),
+        clicks: details.clicks,
         rain: local.state.rain,
         strikes: lightnings.strikes,
         blasts,
@@ -1583,6 +1607,9 @@ export async function createDemo(
     },
     backToRoad() {
       vehicle.placeOnRoad(vehicle.z);
+    },
+    get signs() {
+      return signaller.signs;
     },
     get air() {
       return airScore.view;
