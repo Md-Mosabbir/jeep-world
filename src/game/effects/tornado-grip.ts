@@ -4,7 +4,7 @@
  * funnel and throws it hundreds of metres. Nothing breaks. The ride round before
  * the throw is after Too Close (MIT-0, src/car/drive.ts, liftSeconds).
  *
- * It comes down on the road, a long way on or a long way back, so a throw is
+ * It comes down on the road (or, far from it, a good way nearer to it), a long way on or a long way back, so a throw is
  * bad luck or good luck but never leaves anyone stuck in a lake.
  */
 import { GRAVITY, type PhysicsWorld } from '../physics/physics-world';
@@ -22,6 +22,8 @@ const WHIRL = 2.7;
 const TOP = HEIGHT * 0.88;
 /** How far it throws (m), and how fast upwards. */
 const THROW = [260, 390] as const;
+/** How far to the side a throw can go (m). */
+const ASIDE = 220;
 const KICK = 25;
 /** The fastest it hits the ground (m/s). */
 const SOFT = 16;
@@ -45,6 +47,8 @@ export interface Flyer {
 export interface GripLand {
   height(x: number, z: number): number;
   roadX(z: number): number;
+  /** The water over a place, if any: nobody is thrown into a lake. */
+  water?(x: number, z: number): { depth: number } | null;
 }
 export type GripEvent = 'taken' | 'thrown';
 
@@ -159,7 +163,9 @@ export class TornadoGrip {
     const side = v[2] < 0 ? -1 : 1;
     const reach = THROW[0] + (THROW[1] - THROW[0]) * this.random();
     const z = jeep.z + side * reach;
-    const x = this.land.roadX(z);
+    const road = this.land.roadX(z);
+    let x = jeep.x + Math.max(-ASIDE, Math.min(ASIDE, road - jeep.x));
+    for (let n = 0; n < 20 && x !== road && (this.land.water?.(x, z)?.depth ?? 0) > 0; n++) x += Math.max(-25, Math.min(25, road - x));
     const drop = jeep.y - this.land.height(x, z);
     const seconds = (KICK + Math.sqrt(Math.max(0, KICK * KICK + 2 * GRAVITY * Math.max(drop, up * 0.2)))) / GRAVITY + HANGS;
     return [(x - jeep.x) / seconds, KICK, (z - jeep.z) / seconds];

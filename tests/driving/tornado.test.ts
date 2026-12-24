@@ -34,6 +34,16 @@ describe('the path of the tornado', () => {
     expect(windAt(still(0, 0, 0.5), 5, 0, ground).near).toBe(0);
   });
 
+  it('comes out in the open too, but not in a race', () => {
+    const far = (always: boolean) => {
+      let near = 0;
+      for (let t = 0; t < 17000; t += 5) if ((nearestTornado(1337, world, t, world.roadX(450) + 1300, 450, always)?.distance ?? Infinity) < 300) near++;
+      return near / 3400;
+    };
+    expect(far(false)).toBeGreaterThan(0.08);
+    expect(far(true)).toBe(0);
+  });
+
   it('comes now and then, and in a race every turn', () => {
     const seen = (always: boolean) => {
       let n = 0;

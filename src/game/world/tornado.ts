@@ -3,22 +3,26 @@
  * plain function of the clock everyone shares, so friends see the same one
  * with nothing sent. The idea of a path worked out from a seed and a clock,
  * and of a top that leans the way it will turn, is from Too Close (MIT-0,
- * src/storm/path.ts); this path is our own: it weaves along the road.
+ * src/storm/path.ts); this path is our own: it weaves along
+ * the road, or through the open land on either side of it.
  */
 import { hash2 } from '../scene/hash';
 
 /** Metres high, and how long one lives (s): it grows over the first seconds, the warning, and fades over the last. */
 export const HEIGHT = 62;
-export const LIFE = 78;
+export const LIFE = 110;
 export const WARNING = 8;
 const FADES = 7;
 /** How fast it goes along the road (m/s). */
 export const PACE = 11.5;
 /** The road is cut into stretches this long (m), and time into turns this long (s): at most one tornado in each. */
 const STRETCH = 900;
-const TURN = 170;
-/** How many of the turns have one: driving about, and in a race. */
-const SHARE = 0.55;
+const TURN = 150;
+/** The land beside the road is cut into lanes this wide (m), each with tornadoes of its own; lane 0 is the road. */
+const LANE = 650;
+/** How many of the turns have one: along the road, and out in a lane. In a race every turn has one on the road, and none elsewhere. */
+const SHARE = 0.7;
+const WILD_SHARE = 0.55;
 /** Seen, heard and pointed at from this near (m). */
 export const NOTICED = 700;
 
@@ -40,6 +44,8 @@ export interface TornadoLand {
 export interface Track {
   start: number;
   middle: number;
+  /** How far from the road it keeps, to the side (m). */
+  aside?: number;
   way: 1 | -1;
   weave: readonly [number, number];
 }
@@ -61,21 +67,23 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
 /** The tornado of one stretch in one turn of time, or null when that one stays calm. */
-export function trackOf(seed: number, stretch: number, turn: number, always = false): Track | null {
-  const h = (n: number) => hash2(stretch * 7 + n, turn, seed ^ 0x70a7);
-  if (!always && h(0) > SHARE) return null;
+export function trackOf(seed: number, stretch: number, turn: number, always = false, lane = 0): Track | null {
+  const h = (n: number) => hash2(stretch * 7 + n, turn, (seed ^ 0x70a7) + lane * 7919);
+  if (lane ? always || h(0) > WILD_SHARE : !always && h(0) > SHARE) return null;
   return {
     start: turn * TURN + h(1) * (TURN - LIFE),
     middle: (stretch + 0.5) * STRETCH,
+    // Anywhere across its lane, so no strip of land is always safe.
+    aside: lane && (lane + (h(5) - 0.5) * 0.95) * LANE,
     way: h(2) < 0.5 ? 1 : -1,
     weave: [h(3) * Math.PI * 2, h(4) * Math.PI * 2],
   };
 }
 
-function foot({ start, middle, way, weave }: Track, land: TornadoLand, time: number): [number, number] {
+function foot({ start, middle, aside = 0, way, weave }: Track, land: TornadoLand, time: number): [number, number] {
   const z = middle + way * PACE * (time - start - LIFE / 2);
   // From one side of the road to the other and back, never the same twice.
-  return [land.roadX(z) + 34 * Math.sin(z / 62 + weave[0]) + 13 * Math.sin(z / 23 + weave[1]), z];
+  return [land.roadX(z) + aside + 34 * Math.sin(z / 62 + weave[0]) + 13 * Math.sin(z / 23 + weave[1]), z];
 }
 
 export function strengthAt(track: Track, time: number): number {
@@ -96,9 +104,10 @@ export function momentOf(track: Track, land: TornadoLand, time: number): Moment 
 export function nearestTornado(seed: number, land: TornadoLand, time: number, x: number, z: number, always = false): { track: Track; moment: Moment; distance: number } | null {
   const turn = Math.floor(time / TURN);
   const here = Math.floor(z / STRETCH);
+  const lane = Math.round((x - land.roadX(z)) / LANE);
   let best: { track: Track; moment: Moment; distance: number } | null = null;
-  for (let s = here - 1; s <= here + 1; s++) {
-    const track = trackOf(seed, s, turn, always);
+  for (let k = 0; k < 9; k++) {
+    const track = trackOf(seed, here - 1 + (k % 3), turn, always, lane - 1 + Math.floor(k / 3));
     if (!track || strengthAt(track, time) <= 0) continue;
     const moment = momentOf(track, land, time);
     const distance = Math.hypot(moment.x - x, moment.z - z);

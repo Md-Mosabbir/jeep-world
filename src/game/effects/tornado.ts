@@ -32,7 +32,7 @@ const STREAKS: Record<Biome, number> = {
 const GLOW = 2.1;
 const STROKES = 30;
 /** The storm sky is full this near (m), and gone this far. */
-const SKY = [130, 520] as const;
+const SKY = [130, 400] as const;
 
 export interface TornadoLand {
   readonly seed: number;
@@ -206,7 +206,7 @@ export class Tornado {
     const track = this.called ?? found?.track ?? null;
     // One that is about stays the one shown until it has faded.
     if (track && (this.strength < 0.02 || !this.track || track === this.called)) this.track = track;
-    else if (track && this.track && track.start === this.track.start && track.middle === this.track.middle) this.track = track;
+    else if (track && this.track && track.start === this.track.start && track.middle === this.track.middle && track.aside === this.track.aside) this.track = track;
     const mine = this.track;
     const m = mine ? momentOf(mine, land, now) : null;
     const far = m ? Math.hypot(m.x - jeep.x, m.z - jeep.z) : Infinity;
