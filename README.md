@@ -152,7 +152,7 @@ npm i --no-save playwright && npm run build && npm start
 node tools/bench.mjs pc     # or: phone
 ```
 
-What the last round of optimisation changed, in ms of processor time a frame (average / slowest 1% begin here):
+What the last round of optimisation changed, in ms of processor time a frame (average / 99th percentile):
 
 | | Before | After |
 | --- | --- | --- |
