@@ -5,6 +5,7 @@
  */
 import { createScheduler, type Kit } from '@frameslice/kit';
 import { AutoResolution } from './auto-resolution';
+import { LoadStopped, unlessStuck, type Loading } from './loading';
 import type { Demo, DemoOptions } from './scene';
 import { QUALITY, type QualityName } from './scene/quality';
 import { webGPUAdapterKind } from './scene/stage';
@@ -17,8 +18,11 @@ export const BUDGET_MS = 9;
  */
 const SHARE_MS = 4;
 export const budgetFor = (drawMs: number) => Math.max(BUDGET_MS, drawMs + SHARE_MS);
+/** And this much more while the world is still coming up round the jeep: a few seconds of slightly longer frames. */
+const RISING_MS = 12;
 const ADAPTER_TIMEOUT_MS = 6000;
-const SCENE_TIMEOUT_MS = 30000;
+/** Nothing at all has moved for this long: something is broken, not slow. */
+const STUCK_MS = 60000;
 
 export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -66,6 +70,8 @@ export interface StartOptions {
   /** Keep WebGPU even when it is a software one or very slow (?renderer=webgpu, for testing). */
   keepWebGPU?: boolean;
   demo?: Partial<DemoOptions>;
+  /** Hears how far it is; stops it when it is no longer wanted. */
+  loading: Loading;
   /** Called after every frame. */
   onFrame?: () => void;
 }
@@ -91,17 +97,21 @@ export async function startScene(canvas: HTMLCanvasElement, opts: StartOptions):
   const kit = createScheduler({ budgetMs: BUDGET_MS, policy: 'priority-aging' });
   let demo: Demo;
   try {
-    const { createDemo } = await withTimeout(import('./scene'), SCENE_TIMEOUT_MS, 'Loading the scene');
-    demo = await withTimeout(
+    // As long as it takes: on a slow connection this is most of the wait.
+    const { createDemo } = await import('./scene');
+    demo = await unlessStuck(
       createDemo(canvas, {
         quality: QUALITY[opts.quality],
         forceWebGL: !webgpu,
+        loading: opts.loading,
         ...opts.demo,
       }),
-      SCENE_TIMEOUT_MS,
+      opts.loading,
+      STUCK_MS,
       'Setting up the scene',
     );
   } catch (err) {
+    if (err instanceof LoadStopped) throw err;
     canvas.removeEventListener('webglcontextlost', onContextLost);
     throw new SceneStartError(message(err), webgpu);
   }
@@ -135,7 +145,7 @@ export async function startScene(canvas: HTMLCanvasElement, opts: StartOptions):
     const began = performance.now();
     try {
       demo.advance();
-      kit.budgetMs = budgetFor(kit.core.getJob('draw')?.costEstMs ?? 0);
+      kit.budgetMs = budgetFor(kit.core.getJob('draw')?.costEstMs ?? 0) + (demo.settled ? 0 : RISING_MS);
       kit.tick();
       opts.onFrame?.();
       failures = 0;

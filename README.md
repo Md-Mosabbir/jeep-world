@@ -138,6 +138,23 @@ It also helped in ways a table doesn't show:
 - Its per-job costs showed what was slow. The rain took 5.7 ms of the 9 ms, so it kept losing its turn and froze. It now takes about 0.4 ms.
 - New features are new jobs. Snow, landmarks and skid marks each went in without retuning the rest.
 
+## How it loads
+
+The first screen is part of the page itself, so it is there before any script runs: pictures from the game, the menu, and the jeep driving along the loading bar (tap it, or press space). It moves by transform and opacity only, so it keeps moving while the game works. Every button works at once; Drive, Friends and Race wait for the world and then open by themselves.
+
+- **Small pieces** (`src/game/loading.ts`): setting up is cut into pieces, and the browser gets a turn between them.
+- **Drive first, grow later** (`src/game/scene/rise.ts`): the jeep can drive as soon as the ground around it is there, in thick mist. Plants and buildings then grow out of the ground from near to far, as jobs given to `@frameslice/kit`, and the mist draws back.
+- **Shapes when needed** (`Kit.dress`): of about 180 kinds of things, the ones in sight are made first and the rest while you drive.
+- **No time limit**: it only gives up when nothing at all has happened for a minute.
+
+| | Before | After |
+| --- | --- | --- |
+| First picture | 0.2 s | 0.3 s, now a real one |
+| Until you can drive | 19.9 s | 11.5 s |
+| Longest freeze | 9.7 s | 1.5 s |
+
+One run before and the average of four after, on a cloud machine slowed down 4 times, without a graphics card, on a simulated 4G connection, Low quality. A real device will differ.
+
 ## How fast it runs
 
 **On your own device:** Menu, Graphics, "Run the benchmark". It drives the same three stretches everywhere (road, open land on full boost, a cave) for 33 seconds. Then it shows the average frame rate, the slowest 1% and how sharp the picture stayed, and suggests a quality.

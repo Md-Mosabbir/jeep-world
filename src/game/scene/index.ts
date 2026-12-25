@@ -92,6 +92,10 @@ import {
 } from "./foliage";
 import { QUALITY, type Quality } from "./quality";
 import { readModels } from "./models";
+import { file } from "./files";
+import type { Object3D } from "three/webgpu";
+import { Rise } from "./rise";
+import { Loading, nextFrame } from "../loading";
 import { createSky } from "./sky";
 import { GrassMask } from "./grass-mask";
 import { Track, Tracks } from "./tracks";
@@ -173,12 +177,14 @@ export interface DemoOptions {
   pressure?: number;
   /** World seed. Default 1337. */
   seed?: number;
-  /** Loads the jeep model. Default: fetch(). Return null to use the box jeep. */
-  fetchBinary?: (url: URL) => Promise<ArrayBuffer | null>;
   /** Start with the jeep driving itself. Default true. */
   autopilot?: boolean;
   /** Where along the road the jeep starts (m). Default 0. */
   startZ?: number;
+  /** Or where on the map. */
+  start?: { x: number; z: number; heading: number };
+  /** Hears how far the loading is, and can stop it. */
+  loading?: Loading;
   /** Time of day to start at: a name or 0..1. Default "day". */
   time?: TimeName | number;
   /** False: the time of day stays where it starts. Default true. */
@@ -258,6 +264,8 @@ export interface Demo {
   readonly backend: string;
   /** Register these, in this order, with the Scheduler. */
   jobs: SceneJob[];
+  /** True once the whole world around the jeep is up. Before that one can drive already, but things are still growing in. */
+  readonly settled: boolean;
   /** Moves the world on by one frame. Call before the jobs. */
   advance(): void;
   /** Seconds on the scene's clock. */
@@ -350,6 +358,8 @@ export interface Demo {
 }
 
 const FOV = 55;
+/** How far one can see through the mist when the game starts (m). The ground is built this far before that. */
+const MIST = 70;
 /** Half the width of the ground the minimap shows (m). */
 const MAP_HALF = 90;
 /**
@@ -375,15 +385,6 @@ function staleAmount(frames: number): number {
   return t * (2 - t);
 }
 
-async function defaultFetch(url: URL): Promise<ArrayBuffer | null> {
-  try {
-    const r = await fetch(url);
-    return r.ok ? await r.arrayBuffer() : null;
-  } catch {
-    return null;
-  }
-}
-
 /** A job whose work is CPU only (plus the buffer upload it causes at draw time). */
 class CpuLayer implements Layer {
   constructor(private readonly work: (timeSec: number) => void) {}
@@ -406,17 +407,28 @@ class GpuLayer implements Layer {
   }
 }
 
+/**
+ * Builds the shaders of what is visible in `scene` right now, a little in each
+ * frame. Frames can be drawn meanwhile. `among`: the scene whose lights fall on
+ * it, when it is only a part of one.
+ */
 async function compileInto(
   r: WebGPURenderer,
   scene: Parameters<WebGPURenderer["compileAsync"]>[0],
   cam: Parameters<WebGPURenderer["compileAsync"]>[1],
   target: RenderTarget | null,
+  among: Scene | null = null,
+  told: (share: number) => void = () => {},
 ) {
   const prev = r.getRenderTarget();
   r.setRenderTarget(target);
+  // Everything it needs to know is noted down before its first pause.
+  const work = r.compileAsync(scene, cam, among, (e) => told(e.loaded / e.total));
+  r.setRenderTarget(prev);
   try {
-    await r.compileAsync(scene, cam);
+    await work;
   } finally {
+    // three leaves its last target behind.
     r.setRenderTarget(prev);
   }
 }
@@ -425,20 +437,13 @@ export async function createDemo(
   canvas: HTMLCanvasElement | OffscreenCanvas,
   opts: DemoOptions = {},
 ): Promise<Demo> {
-  const jeepData = (opts.fetchBinary ?? defaultFetch)(
-    new URL("./assets/jeep.bin", import.meta.url),
-  ).catch(() => null);
-  const fetchFile = (url: URL) => (opts.fetchBinary ?? defaultFetch)(url).catch(() => null);
-  const models = Promise.all([
-    fetchFile(new URL("./assets/plants.bin", import.meta.url)),
-    fetchFile(new URL("./assets/plants.webp", import.meta.url)),
-    fetchFile(new URL("./assets/town.bin", import.meta.url)),
-  ]).then(([shapes, picture, town]) => readModels(shapes, picture, town));
-  const boardPixels = (opts.fetchBinary ?? defaultFetch)(
-    new URL("./assets/boards.png", import.meta.url),
-  )
-    .then((b) => (b ? decodePng(b) : null))
-    .catch(() => null);
+  const loading = opts.loading ?? new Loading();
+  let part = 0;
+  /** Between two parts of the scene: the browser's turn. */
+  const beat = () => loading.beat("parts", ++part / 22);
+  const jeepData = file("jeep");
+  const models = Promise.all([file("plants"), file("skins"), file("town")]).then(([shapes, picture, town]) => readModels(shapes, picture, town));
+  const boardPixels = file("boards").then((b) => (b ? decodePng(b) : null)).catch(() => null);
 
   const renderer = new WebGPURenderer({
     canvas,
@@ -448,6 +453,7 @@ export async function createDemo(
     powerPreference: "high-performance",
   });
   await renderer.init();
+  await beat();
   heedStill(renderer);
   const gpu = gpuInfo(renderer.backend);
   let quality = opts.quality ?? QUALITY.medium;
@@ -460,9 +466,12 @@ export async function createDemo(
   renderer.shadowMap.type = PCFShadowMap;
 
   await loadRapier();
+  await beat();
   const world = new World(opts.seed ?? 1337);
   const vehicle = new Vehicle(world);
-  vehicle.placeOnRoad(opts.startZ ?? 0);
+  if (opts.start) vehicle.placeAt(opts.start.x, opts.start.z, opts.start.heading);
+  else vehicle.placeOnRoad(opts.startZ ?? 0);
+  await beat();
   const pilot = new Autopilot(world);
   let autopilot = opts.autopilot ?? true;
   let manual: DriveInput = { throttle: 0, steer: 0 };
@@ -574,6 +583,7 @@ export async function createDemo(
     ) as unknown as Node<"float">,
   });
   scene.add(ground);
+  await beat();
   const field = new ChunkField(
     world,
     ground,
@@ -589,8 +599,11 @@ export async function createDemo(
   const propsGroup = new Group();
   scene.add(propsGroup);
   const maxChunks = Math.ceil(Math.PI * (quality.radius + 1.6) ** 2) + 6;
+  const plants = await models;
+  await beat();
   const props = new Props(world, propsGroup, {
-    models: await models,
+    models: plants,
+    later: true,
     maxChunks,
     density: quality.density,
     shadows: quality.shadowMap > 0,
@@ -598,6 +611,7 @@ export async function createDemo(
     night: cycle.night,
     addSolid: (s) => vehicle.physics.addSolid(s),
   });
+  await beat();
   const landmarks = new Landmarks(world, props.kit, propsGroup, cycle.night, (s) =>
     vehicle.physics.addSolid(s),
   );
@@ -616,15 +630,18 @@ export async function createDemo(
   const decals = new Decals(propsGroup);
   const snowCover = new SnowCover(world);
   field.onBuild = (c) => snowCover.born(c, seasons.state.snow);
+  const posters = await boardPixels;
+  await beat();
   const boards = new Boards(
     world,
     propsGroup,
     shading,
     cycle.night,
-    await boardPixels,
+    posters,
     quality.shadowMap > 0,
     (s) => vehicle.physics.addSolid(s),
   );
+  await beat();
   const powerLine = new PowerLine(world, propsGroup, shading, quality.shadowMap > 0, (s) => vehicle.physics.addSolid(s));
   /** Rings the jeep makes in lakes. */
   const rings = new Rings();
@@ -639,6 +656,7 @@ export async function createDemo(
   });
   field.waterMaterial = water;
 
+  await beat();
   // Our jeep, and the friend's that is closest.
   const grassMask = new GrassMask(2);
   const grass = new GrassRings(world, scene as unknown as Group, quality.grass, {
@@ -657,6 +675,7 @@ export async function createDemo(
     snowCover.born(c, c.snow);
     grass.restand(c.cx * CHUNK_SIZE, c.cz * CHUNK_SIZE, CHUNK_SIZE);
   };
+  await beat();
   const dust = new Dust(scene as unknown as Group);
   const fireflies = new Fireflies(
     world,
@@ -673,7 +692,9 @@ export async function createDemo(
     lightColor: mix(cycle.light, underLight, underness) as unknown as Node<"vec3">,
     shadowColor: mix(cycle.shadow, underLight.mul(0.45), underness) as unknown as Node<"vec3">,
   };
-  const jeep = new JeepModel(await jeepData, { ...jeepShading, headlight: undefined }, jeepWet);
+  const jeepFile = await jeepData;
+  await beat();
+  const jeep = new JeepModel(jeepFile, { ...jeepShading, headlight: undefined }, jeepWet);
   scene.add(jeep.root);
   grassMask.add(jeep.body);
   let masked: JeepModel | null = null;
@@ -681,11 +702,13 @@ export async function createDemo(
   const signaller = new Signaller();
   /** What every jeep's lamps and wipers go by. */
   const air = { dark: 0, rain: 0 };
-  const others = new OtherJeeps(scene, await jeepData, jeepShading, jeepWet);
+  await beat();
+  const others = new OtherJeeps(scene, jeepFile, jeepShading, jeepWet);
   const gates = new Gates(scene, world);
   const boost = new Boost(scene as unknown as Group);
   const _boostTarget = new Vector3();
 
+  await beat();
   const sky = createSky(cycle, haze.color, props.foliage.perlin);
   scene.add(sky.dome);
 
@@ -715,6 +738,7 @@ export async function createDemo(
   const lightnings = new Lightnings(world, scene as unknown as Group);
 
   // --- Bruno's explosives, slow motion, leaves and wind (see src/game/effects) ---
+  await beat();
   const slowMotion = new SlowMotion();
   const effects = scene as unknown as Group;
   const explosions = new Explosions(effects, props.foliage.perlin, haze.color, fogFactor);
@@ -730,6 +754,7 @@ export async function createDemo(
     shading,
     quality.leaves,
   );
+  await beat();
   const windLines = new WindLines(world, effects, cycle.light);
   /** Blasts so far, how loud the last was, and how far the camera is knocked over (rad) and how fast. */
   let blasts = 0;
@@ -747,6 +772,7 @@ export async function createDemo(
     blastLevel = 1 / (1 + (far / 22) ** 2);
     camRollSpeed += remapClamp(far, 2, 15, 1, 0) * 1.4 * (Math.random() < 0.5 ? -1 : 1);
   };
+  await beat();
   const bombs = new Bombs(world, effects, shading, quality.shadowMap > 0, bombGeometry, explosions, onBlast);
   const castles = new Castles({
     sites: world.sites, seed: world.seed, group: propsGroup, shading, night: cycle.night, perlin: props.foliage.perlin, time: props.foliage.wind.localTime,
@@ -754,6 +780,7 @@ export async function createDemo(
     traps: new CastleTraps(vehicle, (hit) => trapSparks(explosions, hit)),
   });
 
+  await beat();
   let knocks = 0;
   let knockLevel = 0;
   let knockHollow = false;
@@ -763,6 +790,7 @@ export async function createDemo(
     knockHollow = hollow;
   };
   const toys = new Toys(world, vehicle.physics, vehicle, effects, shading, quality.shadowMap > 0, explosions, knock);
+  await beat();
   const tornado = new Tornado(
     world, vehicle.physics, vehicle, effects, shading, props.foliage.perlin, haze.color, fogFactor, quality.name === "low" ? 0.5 : 1,
     (e) => {
@@ -770,9 +798,11 @@ export async function createDemo(
       leaves.blow(vehicle.x, vehicle.z, 26);
     },
   );
+  await beat();
   const caves = new CaveField(world, vehicle.physics, effects, shading, props.foliage.perlin, MAIN_VIEW_LAYER);
   vehicle.caves = caves;
   const cavePowers = new CavePowers(caves, vehicle.physics, vehicle, explosions);
+  await beat();
   const catapults = new CatapultField(world, vehicle.physics, vehicle, effects, shading, props.foliage.perlin, quality.shadowMap > 0, ({ size, own, x, y, z }) => {
     const big = { small: 0.5, medium: 0.75, large: 1 }[size];
     explosions.sparks(x, y + 0.3, z, Math.round(26 * big) + 10, { colours: [0xfff0d2, 0xffd27a, 0xd8cbdc], speed: 9 + 9 * big, up: 0.5, life: 0.9, size: 0.2, gravity: 10, drag: 1.4, glow: 1.6 });
@@ -786,6 +816,7 @@ export async function createDemo(
     camRollSpeed += hard * 0.5 * (Math.random() < 0.5 ? -1 : 1);
     knock(0.4 + 0.6 * hard, false);
   };
+  await beat();
   const balloon = new Balloon(world, effects, shading, quality.shadowMap > 0, [boards.poster("instagram"), boards.poster("linkedin")]);
 
   // --- Cameras -------------------------------------------------------------
@@ -939,7 +970,8 @@ export async function createDemo(
     const dt = slowMotion.step(real);
     friendBodies.follow(others.followed, dt);
     vehicle.airControl = !autopilot;
-    tornado.step(dt, !autopilot && !vehicle.under);
+    // They run on everybody's clock, so one may be here already. It takes no one before the world is up.
+    tornado.step(dt, !autopilot && !vehicle.under && rise.up);
     caves.update(vehicle.x, vehicle.y, vehicle.z, quality.name === "low" ? 2 : 3);
     underness.value = caves.under;
     underLight.value.copy(caves.light);
@@ -1039,6 +1071,10 @@ export async function createDemo(
     const soak = Math.max(vehicle.under ? 0 : wetGoal, splashed ? 1 : 0);
     soaked.value += (soak - soaked.value) * Math.min(1, dt / (soak > soaked.value ? 3 : 14));
     cycle.advance(dt);
+    if (!rise.up) {
+      rise.step(real, vehicle.x, vehicle.z, props.kit.wanted ? 0 : planted(), landReach(), quality.fog);
+      haze.reach = rise.mist;
+    }
     haze.update();
     sun.color.copy(cycle.lightColor);
     sun.intensity =
@@ -1077,6 +1113,7 @@ export async function createDemo(
     }
     tracks.focusPoint.set(vehicle.x, vehicle.z);
     placeCamera(real);
+    if (!mapReady) composite.mapRect.value.z = 0;
     // Bruno's boost ribbons from the back corners, and his speed lines (VisualVehicle and View update).
     const ribbonAlpha = vehicle.boosting ? 1 : 0;
     // Each ribbon leaves from a back corner of the body, at tail-light height. The point is
@@ -1132,6 +1169,7 @@ export async function createDemo(
     composite.turnMap(MAP_HALF / MAP_TAKEN, vehicle.forwardX, vehicle.forwardZ, (vehicle.x - mapCam.position.x) / MAP_TAKEN, (vehicle.z - mapCam.position.z) / MAP_TAKEN);
   };
 
+  await beat();
   const startedAt = performance.now();
   const now = () => (performance.now() - startedAt) / 1000;
   const renderLayers = (some: readonly Layer[]) => {
@@ -1237,6 +1275,28 @@ export async function createDemo(
     for (const c of field.chunks.values()) if (c.mesh && !c.propsPlaced && (!best || away(c) < away(best))) best = c;
     return best;
   };
+  /** The nearest chunk without its buildings. While the world comes up they wait for the plants, so that both arrive from near to far. */
+  const nearestUnbuilt = (): Chunk | undefined => {
+    let best: Chunk | undefined;
+    for (const c of field.chunks.values()) if (c.mesh && !c.landmarksPlaced && (rise.up || c.propsPlaced || away(c) < CHUNK_SIZE) && (!best || away(c) < away(best))) best = c;
+    return best;
+  };
+  /** While one drives, new land is always being made at the edge. From here on out it doesn't count as missing. */
+  const edge = (): number => (field.radius - 1) * CHUNK_SIZE;
+  /** How far from the jeep everything that should be there is there. */
+  const planted = (): number => {
+    let least = Infinity;
+    for (const c of field.chunks.values()) if (!c.mesh || !c.propsPlaced || !c.landmarksPlaced) least = Math.min(least, away(c) - CHUNK_SIZE * 0.7);
+    return least >= edge() ? Infinity : Math.max(0, least);
+  };
+  const landReach = (): number => {
+    const near = field.pending ? field.reach(vehicle.x, vehicle.z) : Infinity;
+    if (near < edge()) return near;
+    return farLand.pending ? field.radius * CHUNK_SIZE : Infinity;
+  };
+  const rise = new Rise(MIST);
+  /** The minimap's shaders are there. */
+  let mapReady = false;
   /** Plants every bare chunk this near the jeep, at once. */
   const plantAll = (within: number): void => {
     for (const c of field.chunks.values()) if (c.mesh && !c.propsPlaced && away(c) < within) props.place(c);
@@ -1244,14 +1304,21 @@ export async function createDemo(
   const layers: Record<JobName | "draw", Layer> = {
     // Near ground first; then a few rows of the far land.
     terrain: new CpuLayer(() => {
-      if (field.pending) field.build(Infinity, 3);
-      else farLand.build(3);
+      const ms = rise.up ? 3 : 8;
+      const bare = field.pending > 0;
+      if (bare) field.build(Infinity, ms);
+      if (!bare || (!rise.up && field.reach(vehicle.x, vehicle.z) >= edge())) farLand.build(ms);
     }),
     props: new CpuLayer(() => {
+      // While the world comes up it gets more, most of all where frames are slow anyway.
+      const ms = rise.up ? Math.min(5, Math.max(2, frameDt * 120)) : Math.min(10, Math.max(5, frameDt * 200));
+      if (props.kit.wanted) return props.kit.dress(ms);
       // Longer when frames are long anyway, as with the grass, and when much is waiting.
       let waiting = 0;
       for (const c of field.chunks.values()) if (c.mesh && !c.propsPlaced) waiting++;
-      props.plantFor(Math.min(5, Math.max(2, frameDt * 120)) * (waiting > 8 ? 2 : 1), nearestBare);
+      // Nothing to plant: shapes for what may come, so none has to be made in a hurry.
+      if (!waiting) return props.kit.dress(2);
+      props.plantFor(ms * (rise.up && waiting > 8 ? 2 : 1), nearestBare);
     }),
     grass: new CpuLayer(() => {
       // More at a time when frames are long anyway, so a slow machine catches up too.
@@ -1300,13 +1367,11 @@ export async function createDemo(
     landmarks: new CpuLayer((t) => {
       const dt = since(t, lastLandmarks);
       lastLandmarks = t;
-      let n = 0;
-      for (const c of field.chunks.values()) {
-        if (c.mesh && !c.landmarksPlaced) {
-          landmarks.place(c);
-          sites.place(c);
-          if (++n >= 2) break;
-        }
+      for (let n = 0; n < 2; n++) {
+        const c = nearestUnbuilt();
+        if (!c) break;
+        landmarks.place(c);
+        sites.place(c);
       }
       landmarks.update(
         dt,
@@ -1464,7 +1529,6 @@ export async function createDemo(
       async (r) => {
         await compileInto(r, scene, camera, sceneRT);
         await compileInto(r, composite.quad, composite.quad.camera, null);
-        await load.compile(r);
       },
     ),
   };
@@ -1472,19 +1536,19 @@ export async function createDemo(
   const hasWork: Partial<Record<JobName, () => boolean>> = {
     terrain: () => field.pending > 0 || farLand.pending > 0,
     props: () => {
+      if (props.kit.wanted || (rise.up && props.kit.undressed > 0)) return true;
       for (const c of field.chunks.values())
         if (c.mesh && !c.propsPlaced) return true;
       return false;
     },
     grass: () => grass.ready,
-    minimap: mapWanted,
+    minimap: () => mapReady && mapWanted(),
     dust: () =>
       dust.busy || Math.abs(vehicle.speed) > 2.5 || cycle.night.value > 0.3,
     // Waits like a process on I/O while the jeep stands still: nothing new to draw.
     tracks: () => tracks.draws === 0 || Math.abs(vehicle.speed) > 0.05,
     landmarks: () => {
-      for (const c of field.chunks.values())
-        if (c.mesh && !c.landmarksPlaced) return true;
+      if (nearestUnbuilt()) return true;
       return (
         landmarks.beamsWanted(vehicle.x, vehicle.z, cycle.night.value) ||
         landmarks.cameraNear(vehicle.z)
@@ -1583,41 +1647,84 @@ export async function createDemo(
   const ch = "clientHeight" in canvas ? canvas.clientHeight : 0;
   applySize(cw || canvas.width || 1, ch || canvas.height || 1);
 
-  // --- Warm-up: the whole neighbourhood exists before the first frame -------
+  // --- First picture: the ground near the jeep, the jeep, the sky ----------
+  props.hold(true);
   beforeBatch(0);
-  field.build(Infinity);
-  farLand.focus(vehicle.x, vehicle.z);
-  farLand.build(Infinity);
-  for (const c of field.chunks.values())
-    if (c.mesh && !c.propsPlaced) props.place(c);
-  for (const c of field.chunks.values())
-    if (c.mesh && !c.landmarksPlaced) {
-      landmarks.place(c);
-      sites.place(c);
-    }
-  snowCover.settle(
-    field.chunks.values(),
-    seasons.state.snow,
-    seasons.state.autumn,
-    vehicle.x,
-    vehicle.z,
-  );
-  grass.layout();
-  // Compile the rain, the lightning and the fire now, so the first storm or blast does not stall a frame.
-  const weatherMeshes = [rain.mesh, boost.speedLines.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), ...Object.values(toys.meshes), windLines.mesh, ...tornado.meshes, ...catapults.meshes, ...caves.meshes];
-  const shown = weatherMeshes.map((m) => m.visible);
-  for (const m of weatherMeshes) m.visible = true;
+  await loading.beat("land", 0.1);
+  const ahead = () => field.reach(vehicle.x, vehicle.z);
+  while (field.pending && ahead() < MIST) {
+    field.build(1, 20);
+    await loading.beat("land", 0.1 + 0.7 * Math.min(1, ahead() / MIST));
+  }
+  snowCover.settle(field.chunks.values(), seasons.state.snow, seasons.state.autumn, vehicle.x, vehicle.z);
+  grass.layout(60);
+  await loading.beat("land", 0.95);
+  // Weather, storms, blasts and caves: their shaders are made later, while one drives.
+  const later: Object3D[] = [rain.mesh, boost.speedLines.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), ...Object.values(toys.meshes), windLines.mesh, ...tornado.meshes, ...catapults.meshes, ...caves.meshes];
+  const shownNow = later.map((m) => m.visible);
+  for (const m of later) m.visible = false;
+  const first = [layers.tracks, layers.sky, layers.bloom];
   // A layer that fails here is compiled by its first drawing instead.
-  for (const l of all) await l.compile?.(renderer).catch(() => {});
-  weatherMeshes.forEach((m, i) => (m.visible = shown[i]!));
-  renderLayers(all);
+  const near = compileInto(renderer, scene, camera, sceneRT, null, (share) => loading.tell("paint", share * 0.85)).catch(() => {});
+  later.forEach((m, i) => (m.visible = shownNow[i]!));
+  await near;
+  await compileInto(renderer, composite.quad, composite.quad.camera, null).catch(() => {});
+  for (const [i, l] of first.entries()) {
+    await l.compile?.(renderer).catch(() => {});
+    await loading.beat("paint", 0.88 + i * 0.04);
+  }
+  for (const l of [...first, layers.draw]) {
+    renderLayers([l]);
+    await loading.beat("paint", 0.98);
+  }
   await gpuIdle(renderer);
   lastT = Number.NaN;
+
+  /** Everything else, while the jeep drives already. */
+  let gone = false;
+  const until = async (ready: () => boolean) => {
+    while (!gone && !ready()) await nextFrame();
+  };
+  const settle = async () => {
+    // What stands near by is planted out of sight, and its shaders are made. Then it may grow.
+    await until(() => !props.kit.wanted && planted() > 30);
+    if (gone) return;
+    props.hold(false);
+    const plantsReady = compileInto(renderer, propsGroup, camera, sceneRT, scene);
+    props.hold(true);
+    await plantsReady.catch(() => {});
+    if (gone) return;
+    props.hold(false);
+    rise.open();
+    await until(() => rise.up);
+    if (gone) return;
+    props.forMap(true);
+    const mapShaders = compileInto(renderer, scene, mapCam, mapRT);
+    props.forMap(false);
+    await mapShaders.catch(() => {});
+    if (gone) return;
+    mapReady = true;
+    composite.resize(cssW, cssH);
+    for (const m of later) {
+      if (gone) return;
+      const was = m.visible;
+      m.visible = true;
+      const work = compileInto(renderer, m, camera, sceneRT, scene);
+      m.visible = was;
+      await work.catch(() => {});
+      await nextFrame();
+    }
+    await load.compile(renderer).catch(() => {});
+  };
+  void settle();
 
   return {
     renderer,
     backend: backendName(renderer),
     jobs,
+    get settled() {
+      return rise.up;
+    },
     now,
     advance: () => beforeBatch(now()),
     camera,
@@ -1638,7 +1745,8 @@ export async function createDemo(
       renderer.setPixelRatio(Math.min(dpr, q.pixelRatio) * renderScale);
       // The view distance can shrink live; the prop pools were sized for the starting tier.
       field.setRadius(Math.min(q.radius, field.maxRadius));
-      farLand.reach = haze.reach = q.fog;
+      farLand.reach = q.fog;
+      if (rise.up) haze.reach = q.fog;
       applySize(cssW, cssH);
     },
     setRenderScale(sc) {
@@ -1811,6 +1919,7 @@ export async function createDemo(
       };
     },
     dispose() {
+      gone = true;
       field.dispose();
       farLand.dispose();
       props.dispose();

@@ -55,8 +55,17 @@ type SolidPart = Exclude<Part, { made: unknown }>;
 export type Blueprint = readonly (Part | KitPart)[];
 
 export function blueprintGeometry(parts: Blueprint, town: Town | null = null): BufferGeometry {
+  const steps = blueprintSteps(parts, town);
+  let s = steps.next();
+  while (!s.done) s = steps.next();
+  return s.value;
+}
+
+/** The same a part at a time, for when there is no time to do it at once. */
+export function* blueprintSteps(parts: Blueprint, town: Town | null = null): Generator<void, BufferGeometry> {
   const b = new Builder();
-  for (const p of parts) {
+  for (const [i, p] of parts.entries()) {
+    if (i) yield;
     if ('piece' in p) {
       const s = typeof p.scale === 'number' ? ([p.scale, p.scale, p.scale] as const) : p.scale;
       if (town) b.add(painted(town[p.piece], p.paint ?? {}), at(...p.at, 0, p.yaw ?? 0, 0, ...s), null, { spin: p.spin ?? 0 });

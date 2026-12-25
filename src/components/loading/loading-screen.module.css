@@ -1,0 +1,50 @@
+/* No layer of its own: the pictures lie under the menu (5), the road over it. */
+.screen { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(#33206b, #6b3d8f 45%, #b58a1e 62%, #d9803a); transition: opacity 0.7s ease-out; }
+.leaving { opacity: 0; pointer-events: none; }
+.picture { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 62% 50%; opacity: 0;
+  transform: scale(1.02); transition: opacity 0.9s, transform 0s 0.9s; will-change: transform, opacity; }
+/* Drifts closer for as long as it shows. */
+.shown { opacity: 1; transform: scale(1.12); transition: opacity 0.9s, transform 7s linear; }
+.picture:first-child.shown { animation: closer 7s linear both; }
+@keyframes closer { from { transform: scale(1.02); } }
+.shade { position: absolute; inset: 0; background: linear-gradient(transparent 55%, rgba(16, 14, 24, 0.82)); }
+
+.road { position: absolute; left: clamp(20px, 6vw, 88px); right: clamp(20px, 6vw, 88px); bottom: max(18px, env(safe-area-inset-bottom)); color: #fff; z-index: 6; pointer-events: none; }
+/* Under an open panel. */
+.quiet .road { z-index: 4; }
+.says { margin: 0 0 clamp(58px, 9vw, 104px); font-size: clamp(17px, 2vw, 24px); line-height: 1.3; font-weight: 600; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); animation: says 0.6s ease-out both; }
+@keyframes says { from { opacity: 0; transform: translateY(8px); } }
+.track { position: relative; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.28); }
+.fill { height: 100%; border-radius: 3px; background: var(--brand); transform-origin: 0 0; transition: transform 0.7s ease-out; }
+/* As wide as the track less the jeep, so a share of its own width is that share of the way. */
+.along { --w: clamp(84px, 11vw, 136px); position: absolute; left: 0; right: var(--w); bottom: 4px; height: 0; transition: transform 0.7s ease-out; }
+.jeep { position: absolute; left: 0; bottom: 0; width: var(--w); padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+.jeep:focus-visible { outline: 3px solid #fff; outline-offset: 4px; border-radius: 8px; }
+.jeep span { position: relative; display: block; }
+.jeep img { display: block; width: 100%; height: auto; }
+.jeep > span { animation: ride 0.5s ease-in-out infinite alternate; }
+@keyframes ride { to { transform: translateY(-1.5%) rotate(-0.8deg); } }
+.jeep .wheel { position: absolute; width: 24.5%; animation: turn 0.7s linear infinite; }
+.rear { left: 12.5%; bottom: 4.5%; }
+.front { left: 66.5%; bottom: 6%; }
+@keyframes turn { to { transform: rotate(1turn); } }
+.jeep > .hop { animation: hop 0.6s; }
+@keyframes hop { 0%, 100% { transform: none; } 18% { transform: scale(1.06, 0.9); } 50% { transform: translateY(-62%) rotate(-7deg); } 82% { transform: scale(1.05, 0.92); } }
+.jeep > .flip { animation: flip 0.8s; }
+@keyframes flip { 0%, 100% { transform: none; } 15% { transform: scale(1.06, 0.9); } 50% { transform: translateY(-105%) rotate(-180deg); } 85% { transform: rotate(-360deg) scale(1.05, 0.92); } 100% { transform: rotate(-360deg); } }
+.doing { margin: 8px 0 0; font-size: 14px; color: #e4dfea; }
+
+/* Beside the menu, not over it. */
+@media (min-width: 700px) { .says { margin-left: min(50%, 420px); text-align: right; } }
+
+/* A phone on its side: the menu needs the room. */
+@media (max-height: 480px) {
+  .says { display: none; }
+  .road { bottom: 8px; }
+  .doing { margin-top: 4px; }
+  .along { --w: 74px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shown, .picture:first-child.shown { animation: none; transform: none; transition: opacity 0.9s; }
+  .says, .jeep > span, .jeep .wheel, .jeep > .hop, .jeep > .flip { animation: none; }
+}

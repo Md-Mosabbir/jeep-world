@@ -11,7 +11,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: non
 .stage { position: fixed; inset: 0; }
 #scene { display: block; width: 100%; height: 100%; outline: none; }
 .stage-note { position: absolute; inset: 0; display: grid; place-items: center; padding: 32px; text-align: center; font-size: 16px; }
-.stage-note[hidden] { display: none; }
+.stage-note { align-content: center; gap: 8px; }
+.stage-again { padding: 12px 20px; border: 0; border-radius: 8px; background: var(--brand); color: #1d1d1d; font: 600 16px/1.2 var(--sans); cursor: pointer; }
 
 /* Full screen for the game view (fullscreen.ts). */
 .stage-full { position: absolute; left: 16px; bottom: 16px; width: 40px; height: 40px; display: grid; place-items: center;

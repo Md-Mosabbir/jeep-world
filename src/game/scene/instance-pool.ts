@@ -4,7 +4,8 @@
  * is only the part worth drawing: what the camera can see, what stands where
  * the sun's shadow map looks, and what the minimap shows.
  */
-import { DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, Vector3, type BufferGeometry, type InstancedMesh, type Node, type PerspectiveCamera } from 'three/webgpu';
+import { DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, Vector3, BufferGeometry, type InstancedMesh, type Node, type PerspectiveCamera } from 'three/webgpu';
+import { risen } from './rise';
 import { still } from './still';
 import { attribute } from 'three/tsl';
 
@@ -20,7 +21,7 @@ const WIDER = 1.16;
 const LEAST = 1;
 
 /** For the material of a pool's mesh: where one thing stands, and its size. */
-export const placeNode = () => attribute<'vec4'>('place', 'vec4') as unknown as Node<'vec4'>;
+export const placeNode = () => risen(attribute<'vec4'>('place', 'vec4') as unknown as Node<'vec4'>);
 /** Its angle, the height of the ground under it, and the number of its kind (kind-table.ts). */
 export const moreNode = () => attribute<'vec3'>('more', 'vec3') as unknown as Node<'vec3'>;
 
@@ -101,7 +102,7 @@ export class PoolView {
 
 export class InstancePool {
   readonly mesh: Mesh;
-  readonly geometry: InstancedBufferGeometry;
+  geometry: InstancedBufferGeometry;
   /** What the graphics card gets: place and size, then angle, ground height and kind. */
   private readonly inst: InstancedBufferAttribute;
   private readonly extra: InstancedBufferAttribute;
@@ -113,18 +114,22 @@ export class InstancePool {
   private high = 0;
   private dirty = false;
   private seen = -1;
-  private readonly reach: number;
+  private reach = 1;
   private shadowCount = 0;
   private mainCount = 0;
   /** Instances the minimap draws: the first ones in the buffer. */
   mapCount = 0;
   /** Off when there is nothing to draw it with. */
   enabled = true;
+  /** Has its shape. Things can be put down before that; they show once it is there. */
+  dressed = false;
+  /** Kept out of the picture for now. */
+  held = false;
   /** Whether the minimap shows this kind. */
   mapped = true;
 
   constructor(
-    shape: BufferGeometry,
+    shape: BufferGeometry | null,
     readonly capacity: number,
     kind = 0,
   ) {
@@ -137,15 +142,30 @@ export class InstancePool {
     for (let i = 0; i < room; i++) this.extra.array[i * 3 + 2] = kind;
     this.inst.setUsage(DynamicDrawUsage);
     this.extra.setUsage(DynamicDrawUsage);
-    if (shape.getAttribute('position')) shape.computeBoundingSphere();
-    const ball = shape.boundingSphere;
-    this.reach = ball ? ball.center.length() + ball.radius : 1;
-    this.geometry = this.wear(shape);
+    this.geometry = this.wear(shape ?? new BufferGeometry());
     this.mesh = still(new Mesh(this.geometry));
     this.mesh.frustumCulled = false;
     this.mesh.matrixAutoUpdate = false;
     this.mesh.onBeforeShadow = () => void (this.geometry.instanceCount = Math.max(LEAST, this.shadowCount));
     this.mesh.onAfterShadow = () => void (this.geometry.instanceCount = Math.max(LEAST, this.mainCount));
+    if (shape) this.dress(shape);
+    else this.mesh.visible = false;
+  }
+
+  /** Gives it its shape. */
+  dress(shape: BufferGeometry): void {
+    if (shape.getAttribute('position')) shape.computeBoundingSphere();
+    const ball = shape.boundingSphere;
+    this.reach = ball ? ball.center.length() + ball.radius : 1;
+    this.geometry = this.wear(shape);
+    this.mesh.geometry = this.geometry;
+    this.dressed = true;
+    this.dirty = true;
+  }
+
+  /** Something stands here that can't be seen for want of a shape. */
+  get wanted(): boolean {
+    return !this.dressed && this.enabled && this.used > 0;
   }
 
   /**
@@ -192,7 +212,7 @@ export class InstancePool {
 
   /** Every frame: picks again what to draw if the view or the things have changed. */
   look(view: PoolView): void {
-    if (!this.dirty && view.version === this.seen) return;
+    if (!this.dressed || (!this.dirty && view.version === this.seen)) return;
     this.dirty = false;
     this.seen = view.version;
     const { places: p, more, picked } = this;
@@ -241,7 +261,7 @@ export class InstancePool {
   forMap(on: boolean): void {
     const n = on ? (this.mapped ? this.mapCount : 0) : this.mainCount;
     this.geometry.instanceCount = Math.max(LEAST, n);
-    this.mesh.visible = this.enabled && n > 0;
+    this.mesh.visible = this.enabled && this.dressed && !this.held && n > 0;
   }
 }
 

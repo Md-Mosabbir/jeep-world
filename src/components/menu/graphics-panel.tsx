@@ -69,7 +69,7 @@ export function GraphicsPanel({ quality, ready, together, result, canBench, onBe
       <h3>Benchmark</h3>
       {result ? <Result result={result} /> : <p>Drives a fixed route for {BENCH_SECONDS} seconds and tells you how smoothly this device runs it.</p>}
       <div className={styles.row}>
-        <button type="button" className={styles.main} onClick={onBack} disabled={!ready}>{ready ? 'Done' : 'Building the world'}</button>
+        <button type="button" className={styles.main} onClick={onBack}>Done</button>
         <button type="button" onClick={onBench} disabled={!ready || !canBench}>{result ? 'Run it again' : 'Run the benchmark'}</button>
       </div>
     </section>

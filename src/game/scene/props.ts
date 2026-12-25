@@ -46,6 +46,8 @@ export interface PropsOptions {
   shading: ShadingContext;
   /** The downloaded plants and rocks. */
   models: Models | null;
+  /** Shapes are made later, while the game runs (Kit.dress). */
+  later?: boolean;
   /** 0 by day, 1 at night (lamps and embers glow). */
   night: Node<"float">;
 }
@@ -104,6 +106,7 @@ export class Props {
       density: opts.density,
       shadows: opts.shadows,
       models: opts.models,
+      ...(opts.later ? { later: true } : {}),
     });
     this.pools = [...this.foliage.pools(), ...Object.values(this.kit.pools)];
   }
@@ -405,6 +408,14 @@ export class Props {
   /** Every frame, after the camera moved: draws only what can be seen. */
   look(view: PoolView): void {
     for (const p of this.pools) p.look(view);
+  }
+
+  /** Keeps everything out of the picture, or lets it in. */
+  hold(on: boolean): void {
+    for (const p of this.pools) {
+      p.held = on;
+      p.forMap(false);
+    }
   }
 
   /** Around the minimap's drawing: it shows everything near, also behind the camera. */

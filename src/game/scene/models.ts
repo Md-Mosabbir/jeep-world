@@ -131,8 +131,17 @@ export function readShapes(file: ArrayBuffer): Record<ModelName, BufferGeometry>
     add('normal', scaled(new Int8Array(file, body + at[2], n * 3), 1 / 127), 3);
     add('layer', Float32Array.from(new Uint8Array(file, body + at[3], n)), 1);
     g.setIndex(new BufferAttribute(new Uint16Array(file, body + at[4], indices).slice(), 1));
-    out[name] = name in SOFTER ? softer(g, SOFTER[name]!) : GIANTS.has(name) ? fuller(g) : g;
-    out[name].computeBoundingSphere();
+    // Made ready when it is first asked for: most of the world's plants are nowhere near.
+    let ready: BufferGeometry | null = null;
+    Object.defineProperty(out, name, {
+      enumerable: true,
+      get: () => {
+        if (ready) return ready;
+        ready = name in SOFTER ? softer(g, SOFTER[name]!) : GIANTS.has(name) ? fuller(g) : g;
+        ready.computeBoundingSphere();
+        return ready;
+      },
+    });
   }
   return out;
 }

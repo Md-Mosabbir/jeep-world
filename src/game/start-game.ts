@@ -7,6 +7,8 @@
 import { runBenchmark, type BenchResult } from './benchmark';
 import { mountFullscreen } from './fullscreen';
 import type { TornadoView } from './effects/tornado';
+import { Loading, LoadStopped, type Progress } from './loading';
+import { askForFiles } from './scene/files';
 import { loadBindings, type Bindings } from './input/bindings';
 import { attachControls } from './input/controls';
 import { startScene } from './live';
@@ -77,9 +79,16 @@ export interface GameOptions {
   at?: Place | null;
   /** Called if the graphics fail for good after a normal start. */
   onFault: (why: string) => void;
+  /** Hears how far the loading is. */
+  onProgress: (p: Progress) => void;
+  /** Stops the loading. */
+  signal: AbortSignal;
 }
 
-export async function startGame(stage: HTMLElement, { quality, at, onFault }: GameOptions): Promise<Game> {
+export async function startGame(stage: HTMLElement, { quality, at, onFault, onProgress, signal }: GameOptions): Promise<Game> {
+  const loading = new Loading(onProgress, signal);
+  loading.tell('engine', 0.15);
+  askForFiles(import('./scene'), share => loading.tell('engine', 0.15 + 0.85 * share));
   const params = new URLSearchParams(location.search);
   const renderer = params.get('renderer');
 
@@ -90,7 +99,8 @@ export async function startGame(stage: HTMLElement, { quality, at, onFault }: Ga
       const run = await startScene(canvas, {
         quality,
         forceWebGL,
-        demo: at ? { startZ: at.z } : {},
+        demo: at ? { start: at } : {},
+        loading,
         keepWebGPU: renderer === 'webgpu',
         onFrame: () => session?.frame(),
       });
@@ -101,11 +111,10 @@ export async function startGame(stage: HTMLElement, { quality, at, onFault }: Ga
     }
   };
   const { canvas, run } = await open(renderer === 'webgl').catch((e: unknown) => {
-    if (renderer !== 'webgl' && (e as { webgpu?: boolean }).webgpu) return open(true);
+    if (!(e instanceof LoadStopped) && renderer !== 'webgl' && (e as { webgpu?: boolean }).webgpu) return open(true);
     throw e;
   });
   const { demo } = run;
-  if (at) demo.teleport(at.x, at.z, at.heading);
   const friends = (session = new Session(demo));
   demo.cavePowers.tell = text => friends.notify(text);
 
@@ -143,6 +152,7 @@ export async function startGame(stage: HTMLElement, { quality, at, onFault }: Ga
     where: () => ({ x: vehicle.x, z: vehicle.z, heading: vehicle.heading }),
     stats: () => readStats(run),
     benchmark: async (stop, told) => {
+      while (!demo.settled && !stop.aborted) await new Promise(r => setTimeout(r, 200));
       const result = await runBenchmark(demo, stop, told);
       friends.resume();
       return result;

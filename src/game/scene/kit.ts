@@ -46,7 +46,7 @@ import type { Town } from "./town";
 import { plantCells, plantMaterial } from "./plant-material";
 import { MARKET, STRUCTURES, STRUCTURE_KINDS, WINDMILL, type StructureKind } from "../world/structures";
 import { PIECES, PIECE_KINDS, type PieceKind } from "../world/pieces";
-import { blueprintGeometry, type Blueprint } from "../world/blueprint";
+import { blueprintGeometry, blueprintSteps, type Blueprint } from "../world/blueprint";
 import { APRONS, type Aproned } from "../world/grounds";
 import {
   defaultMaterial,
@@ -909,6 +909,10 @@ export type LandmarkKind = (typeof LANDMARK_KINDS)[number];
 interface KindSpec {
   /** Built here, or a downloaded plant. */
   geometry?: (town: Town | null) => BufferGeometry;
+  /** Or built from this, which can be done a part at a time. */
+  plan?: Blueprint;
+  /** The piece of ground it stands on. */
+  apron?: Blueprint;
   plant?: PlantSpec;
   /** Instances per chunk the pool is sized for. */
   perChunk: number;
@@ -933,13 +937,13 @@ const KINDS: Record<KitKind, KindSpec> = {
   ...(Object.fromEntries(
     STRUCTURE_KINDS.map((kind) => [
       kind,
-      { geometry: (town: Town | null) => blueprintGeometry(STRUCTURES[kind].parts, town), perChunk: 0.12, shadows: true, glowAlways: true },
+      { plan: STRUCTURES[kind].parts, perChunk: 0.12, shadows: true, glowAlways: true },
     ]),
   ) as Record<StructureKind, KindSpec>),
   ...(Object.fromEntries(
     PIECE_KINDS.map((kind) => [
       kind,
-      { geometry: (town: Town | null) => blueprintGeometry(PIECES[kind], town), perChunk: 0.3, shadows: true, glowAlways: true },
+      { plan: PIECES[kind], perChunk: 0.3, shadows: true, glowAlways: true },
     ]),
   ) as Record<PieceKind, KindSpec>),
   fence: { geometry: fenceGeometry, perChunk: 26, shadows: true },
@@ -1007,9 +1011,20 @@ const KINDS: Record<KitKind, KindSpec> = {
 
 // What stands by itself beside the road has its own small piece of ground.
 for (const [kind, parts] of Object.entries(APRONS) as [Aproned, Blueprint][]) {
-  const spec = KINDS[kind];
-  const bare = spec.geometry!;
-  spec.geometry = (town) => new Builder().join(bare(town)).join(blueprintGeometry(parts)).build();
+  KINDS[kind].apron = parts;
+}
+
+/** Makes the shape of a kind, a bit at a time. Null when its file is missing. */
+function* shapeSteps(spec: KindSpec, models: Models | null): Generator<void, BufferGeometry | null> {
+  const { plant, plan, apron } = spec;
+  if (plant && !plant.shape) return models?.shapes[plant.model!].clone() ?? null;
+  const town = models?.town ?? null;
+  const bare = plant ? yield* blueprintSteps(plant.shape!) : plan ? yield* blueprintSteps(plan, town) : spec.geometry!(town);
+  if (!apron) return bare;
+  yield;
+  const ground = yield* blueprintSteps(apron);
+  yield;
+  return new Builder().join(bare).join(ground).build();
 }
 
 export interface KitOptions {
@@ -1025,6 +1040,8 @@ export interface KitOptions {
   shadows: boolean;
   /** The downloaded plants and rocks. */
   models: Models | null;
+  /** Shapes are made later, by `dress()`, those in use first. */
+  later?: boolean;
 }
 
 export function yaw(p: Node<"vec3">, a: Node<"float">): Node<"vec3"> {
@@ -1050,7 +1067,7 @@ export class Kit {
   private readonly plants = new KindTable(3, PLANT_KINDS.length);
   private readonly things = new KindTable(2, ALL_KINDS.length);
 
-  constructor(group: Group, opts: KitOptions) {
+  constructor(group: Group, private readonly opts: KitOptions) {
     // One material for the downloaded plants and one for all that is built, so two shaders for nearly 200 kinds.
     const plantLook = this.track(plantMaterial(opts, this.plants));
     const builtLook = this.track(this.material(opts));
@@ -1061,19 +1078,52 @@ export class Kit {
         4;
       const { plant } = spec;
       const built = plant?.shape;
-      const shape = built ? blueprintGeometry(built) : plant ? opts.models?.shapes[plant.model!].clone() : spec.geometry!(opts.models?.town ?? null);
       const drawn = plant && !built;
       const row = drawn ? this.plants.add(...plantCells(plant)) : this.things.add(...thingCells(built && plant.glow ? { ...spec, glowAlways: true } : spec));
-      const pool = new InstancePool(shape ?? new BufferGeometry(), cap, row);
+      const pool = new InstancePool(null, cap, row);
       pool.mesh.material = drawn ? plantLook : builtLook;
       // Without the files (or, in tests, without a browser) there is nothing to draw it with.
       pool.enabled = !plant || !!built || !!opts.models?.texture;
-      pool.mesh.visible = pool.enabled;
       pool.mesh.castShadow = opts.shadows && spec.shadows === true;
       pool.mesh.receiveShadow = true;
       group.add(pool.mesh);
       this.pools[kind] = pool;
+      this.bare.push(kind);
     }
+    if (!opts.later) this.dress(Infinity);
+  }
+
+  /** Kinds that have no shape yet, and the one being made. */
+  private readonly bare: KitKind[] = [];
+  private making: { kind: KitKind; steps: Generator<void, BufferGeometry | null> } | null = null;
+
+  /** Something stands in the world that can't be seen yet. */
+  get wanted(): boolean {
+    return (!!this.making && this.pools[this.making.kind].wanted) || this.bare.some((k) => this.pools[k].wanted);
+  }
+
+  /** Shapes still to be made, wanted or not. */
+  get undressed(): number {
+    return this.bare.length + (this.making ? 1 : 0);
+  }
+
+  /** Makes shapes for up to `ms`: first what is in the world, then the rest, so that nothing has to be made in a hurry later. */
+  dress(ms: number): void {
+    const end = performance.now() + ms;
+    do {
+      if (!this.making) {
+        if (!this.bare.length) return;
+        const next = Math.max(0, this.bare.findIndex((k) => this.pools[k].wanted));
+        const kind = this.bare.splice(next, 1)[0]!;
+        this.making = { kind, steps: shapeSteps(KINDS[kind], this.opts.models) };
+      }
+      const s = this.making.steps.next();
+      if (!s.done) continue;
+      const pool = this.pools[this.making.kind];
+      if (s.value) pool.dress(s.value);
+      else pool.enabled = false;
+      this.making = null;
+    } while (performance.now() < end);
   }
 
   private track<M extends { dispose(): void }>(m: M): M {

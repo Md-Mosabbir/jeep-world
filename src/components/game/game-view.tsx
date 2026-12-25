@@ -8,6 +8,7 @@ import { FriendsPanel } from '@/components/friends/friends-panel';
 import { TornadoArrow } from '@/components/hud/tornado-arrow';
 import { StatsView } from '@/components/hud/stats-view';
 import { Notice } from '@/components/hud/notice';
+import { LoadingScreen } from '@/components/loading/loading-screen';
 import { ControlsPanel } from '@/components/menu/controls-panel';
 import { GraphicsPanel } from '@/components/menu/graphics-panel';
 import { HomeMenu } from '@/components/menu/home-menu';
@@ -27,12 +28,27 @@ type Screen = 'home' | 'controls' | 'graphics' | 'friends' | 'race' | 'drive' | 
 export function GameView() {
   const stage = useRef<HTMLElement>(null);
   const [quality, setQuality] = useState<QualityName | null>(null);
-  const { game, error } = useGame(stage, quality);
+  const { game, error, progress } = useGame(stage, quality);
   const [screen, setScreen] = useState<Screen>('home');
   const [started, setStarted] = useState(false);
   const [bindings, setBindings] = useState<Bindings>(defaultBindings);
   const [bench, setBench] = useState<BenchResult | null>(null);
   const driving = screen === 'drive';
+  // Pressed before the world was there: remembered, and done as soon as it is.
+  const [wanted, setWanted] = useState<'drive' | 'friends' | 'race' | null>(null);
+  // The loading screen stays for a moment while it fades into the world.
+  const [covered, setCovered] = useState(true);
+  useEffect(() => {
+    if (!game) return setCovered(true);
+    const t = setTimeout(() => setCovered(false), 800);
+    return () => clearTimeout(t);
+  }, [game]);
+  useEffect(() => {
+    if (!game || !wanted) return;
+    setWanted(null);
+    if (wanted === 'drive') setStarted(true);
+    setScreen(wanted);
+  }, [game, wanted]);
 
   // After mounting, so the server and the first browser render agree.
   useEffect(() => {
@@ -90,13 +106,20 @@ export function GameView() {
     setQuality(q);
   };
   const play = () => {
+    if (!game) return setWanted('drive');
     setStarted(true);
     setScreen('drive');
   };
 
   return (
     <main className="stage" ref={stage}>
-      {error && <p className="stage-note" role="alert">{`The game stopped: ${error}`}</p>}
+      {covered && !error && <LoadingScreen progress={progress} leaving={!!game} quiet={screen !== 'home'} />}
+      {error && (
+        <div className="stage-note" role="alert">
+          <p>{`The game stopped: ${error}`}</p>
+          <button type="button" className="stage-again" onClick={() => location.reload()}>Try again</button>
+        </div>
+      )}
       {game && driving && (
         <>
           <AirHud read={game.air} />
@@ -120,7 +143,7 @@ export function GameView() {
       {!error && !driving && screen !== 'bench' && (
         <div className={menu.overlay}>
           {screen === 'home' && (
-            <HomeMenu ready={!!game} started={started} onPlay={play} onFriends={() => setScreen('friends')} onRace={() => setScreen('race')} onGraphics={() => setScreen('graphics')} onControls={() => setScreen('controls')} />
+            <HomeMenu waiting={wanted} started={started} onPlay={play} onFriends={() => (game ? setScreen('friends') : setWanted('friends'))} onRace={() => (game ? setScreen('race') : setWanted('race'))} onGraphics={() => setScreen('graphics')} onControls={() => setScreen('controls')} />
           )}
           {screen === 'friends' && game && (
             <FriendsPanel session={game.session} invite={invite} onJoined={play} onRace={() => setScreen('race')} onBack={() => setScreen('home')} />
