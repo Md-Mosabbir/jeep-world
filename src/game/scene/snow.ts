@@ -11,7 +11,7 @@
  * own chunk are uniforms the materials read; the job eases them too.
  */
 import type { BufferAttribute } from "three/webgpu";
-import { uniform } from "three/tsl";
+import { renderGroup, uniform } from "three/tsl";
 import { CHUNK_SIZE, type Chunk } from "./chunks";
 import { ROAD_HALF_WIDTH, hash2, type World } from "./terrain";
 
@@ -21,9 +21,9 @@ const STEP = 0.1;
 const PER_RUN = 2;
 
 /** Leaves turned (0 green, 1 full autumn), read by the tree and bush materials. */
-export const leafAutumn = uniform(0);
+export const leafAutumn = uniform(0).setGroup(renderGroup);
 /** Snow on the grass and on top of the leaves, read by their materials. */
-export const frost = uniform(0);
+export const frost = uniform(0).setGroup(renderGroup);
 
 /** Smooth value noise, 0..1, about `cell` metres across. */
 function noise(x: number, z: number, cell: number, seed: number): number {

@@ -138,6 +138,41 @@ It also helped in ways a table doesn't show:
 - Its per-job costs showed what was slow. The rain took 5.7 ms of the 9 ms, so it kept losing its turn and froze. It now takes about 0.4 ms.
 - New features are new jobs. Snow, landmarks and skid marks each went in without retuning the rest.
 
+## How fast it runs
+
+**On your own device:** Menu, Graphics, "Run the benchmark". It drives the same three stretches everywhere (road, open land on full boost, a cave) for 33 seconds. Then it shows the average frame rate, the slowest 1% and how sharp the picture stayed, and suggests a quality.
+
+**Processor only, for developers:** `tools/bench.mjs` runs the page's own frame loop on that route with the draw calls switched off.
+
+```bash
+npm i --no-save playwright && npm run build && npm start
+```
+
+```bash
+node tools/bench.mjs pc     # or: phone
+```
+
+What the last round of optimisation changed, in ms of processor time a frame (average / slowest 1% begin here):
+
+| | Before | After |
+| --- | --- | --- |
+| PC, Medium: road | 12.6 / 36.9 | 7.5 / 13.6 |
+| PC, Medium: open land, full boost | 10.6 / 19.2 | 7.4 / 15.5 |
+| PC, Medium: cave | 9.2 / 21.0 | 6.6 / 15.8 |
+| Phone, Low: road | 43.4 / 95.5 | 36.0 / 65.2 |
+| Phone, Low: open land, full boost | 34.7 / 80.2 | 31.3 / 56.0 |
+| Phone, Low: cave | 49.9 / 116.1 | 40.1 / 67.9 |
+
+Each is the average of two runs in headless Chromium on a cloud machine without a graphics card. "Phone" is that machine slowed down 4 times, not a real phone, so compare the columns and don't read them as frame rates. Runs differ by about 10%.
+
+What did it:
+
+- **Fewer shaders.** Each kind of plant and building had its own. Now they share a few, and what differs is in a small table (`scene/kind-table.ts`).
+- **Still things are left alone.** three.js went over every plant, rock and piece of ground before drawing it, each frame. Those that never change now skip that (`scene/still.ts`).
+- **The minimap keeps its picture.** It is drawn again after 22 m, and turned and slid in between, where it used to be drawn 15 to 30 times a second.
+- **Work in small steps.** Planting a piece of land took one long go; now it stops when its time is up. Villages and castles ahead are worked out before you get there.
+- **The land remembers.** Heights and biomes asked for again come from a cache (`world/memo.ts`).
+
 ## Layout
 
 | Folder | What is in it |

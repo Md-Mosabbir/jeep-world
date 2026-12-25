@@ -172,7 +172,7 @@ export class SpeedLines {
   readonly smoothedStrength = uniform(0).setGroup(renderGroup);
   readonly clipSpaceTarget = uniform(new Vector3()).setGroup(renderGroup);
   readonly time = uniform(0).setGroup(renderGroup);
-  readonly speed = uniform(12);
+  readonly speed = uniform(12).setGroup(renderGroup);
   private readonly material: MeshBasicNodeMaterial;
 
   constructor() {
@@ -243,8 +243,8 @@ export class Boost {
   readonly speedLines = new SpeedLines();
   private readonly geometry: CylinderGeometry;
   // His 5 is for his tone mapping and glow; 3 keeps his orange-pink visible under ours.
-  readonly emissiveMultiplier = uniform(3);
-  readonly fresnelOffset = uniform(0.25);
+  readonly emissiveMultiplier = uniform(3).setGroup(renderGroup);
+  readonly fresnelOffset = uniform(0.25).setGroup(renderGroup);
 
   constructor(group: Group) {
     // His Trails.setGeometry.

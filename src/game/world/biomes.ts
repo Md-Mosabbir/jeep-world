@@ -322,16 +322,21 @@ export const SPECS: Record<Biome, BiomeSpec> = {
 
 export type Weights = Record<Biome, number>;
 
+const CLIMATES = Float64Array.from(BIOMES.flatMap(b => SPECS[b].climate));
+const scratch = new Float64Array(BIOMES.length);
+/** All the names from the start, in one order, so that every answer has the same shape: far quicker to read. */
+const NOWHERE = Object.fromEntries(BIOMES.map(b => [b, 0])) as Weights;
+
 /** How strongly each biome counts at a climate; they add up to 1. */
 export function weigh(warm: number, wet: number): Weights {
-  const out = {} as Weights;
   let sum = 0;
-  for (const b of BIOMES) {
-    const [cw, ch] = SPECS[b].climate;
-    out[b] = Math.exp(-((warm - cw) ** 2 + (wet - ch) ** 2) * 60);
-    sum += out[b];
+  for (let i = 0; i < scratch.length; i++) {
+    const a = warm - CLIMATES[i * 2]!;
+    const b = wet - CLIMATES[i * 2 + 1]!;
+    sum += scratch[i] = Math.exp(-(a * a + b * b) * 60);
   }
-  for (const b of BIOMES) out[b] /= sum || 1;
+  const out = { ...NOWHERE };
+  for (let i = 0; i < scratch.length; i++) out[BIOMES[i]!] = scratch[i]! / (sum || 1);
   return out;
 }
 

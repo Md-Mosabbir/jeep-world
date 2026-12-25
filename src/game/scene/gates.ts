@@ -3,7 +3,7 @@
  * space that counts, with a thin beam over it to steer by from far away.
  */
 import { CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicNodeMaterial, type Node, type Object3D } from 'three/webgpu';
-import { color, positionLocal, sin, uniform } from 'three/tsl';
+import { color, positionLocal, sin, renderGroup, uniform } from 'three/tsl';
 import { GATE, type Point } from '../race/course';
 
 /** The ring reaches this far into the ground, for slopes. */
@@ -14,7 +14,7 @@ const FINISH = '#6ff0dc';
 
 class Gate {
   readonly root = new Group();
-  private readonly time = uniform(0);
+  private readonly time = uniform(0).setGroup(renderGroup);
   private readonly parts: Mesh[];
 
   constructor(hex: string, strength: number) {

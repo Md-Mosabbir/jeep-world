@@ -4,6 +4,7 @@
  * crystals and works out their light. Nothing is kept of caves far behind.
  */
 import { BufferAttribute, BufferGeometry, ConeGeometry, CylinderGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Group, type Node, type Texture } from 'three/webgpu';
+import { still } from './still';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LAYERS } from '../physics/layers';
 import type { PhysicsWorld } from '../physics/physics-world';
@@ -223,7 +224,7 @@ export class CaveField {
     for (const [shape, material] of [[built.rock, this.rock], [built.painted, this.paint]] as const) {
       if (!shape) continue;
       yield* this.shine(shape, true);
-      const mesh = new Mesh(shape, material);
+      const mesh = still(new Mesh(shape, material));
       mesh.matrixAutoUpdate = false;
       mesh.layers.set(this.layer);
       this.group.add(mesh);
@@ -329,7 +330,7 @@ export class CaveField {
     index.set(s.walls, s.floor.length);
     g.setIndex(new BufferAttribute(index, 1));
     g.computeBoundingSphere();
-    const mesh = new Mesh(g, this.rock);
+    const mesh = still(new Mesh(g, this.rock));
     mesh.matrixAutoUpdate = false;
     return mesh;
   }

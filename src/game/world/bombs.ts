@@ -55,7 +55,7 @@ export interface BombLand {
   canGrow(x: number, z: number): boolean;
   normalY(x: number, z: number): number;
   waterLevel(x: number, z: number): number;
-  sites: { structuresNear(x: number, z: number, room: number): Structure[]; cavesNear?(x: number, z: number, room: number): Cave[] };
+  sites: { structuresNear(x: number, z: number, room: number): readonly Structure[]; cavesNear?(x: number, z: number, room: number): Cave[] };
 }
 
 export const BOMB_CELL = 44;

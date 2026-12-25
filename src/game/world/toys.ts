@@ -15,7 +15,7 @@ export interface ToyLand {
   canGrow(x: number, z: number): boolean;
   normalY(x: number, z: number, e?: number): number;
   waterLevel(x: number, z: number): number;
-  sites: { structuresNear(x: number, z: number, room: number): Structure[] };
+  sites: { structuresNear(x: number, z: number, room: number): readonly Structure[] };
 }
 
 export interface Football {

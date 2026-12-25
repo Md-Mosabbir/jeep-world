@@ -30,7 +30,7 @@ export interface Land {
   roadX(z: number): number;
   water(x: number, z: number): { d: number } | null;
   opensNear(x: number, z: number, more: number): boolean;
-  sites: { structuresNear(x: number, z: number, room: number): { x: number; z: number; radius: number }[] };
+  sites: { structuresNear(x: number, z: number, room: number): readonly { x: number; z: number; radius: number }[] };
 }
 
 export const newRaceId = () => Math.random().toString(36).slice(2);

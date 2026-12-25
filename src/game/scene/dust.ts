@@ -16,7 +16,7 @@ import {
   length,
   mix,
   smoothstep,
-  uniform,
+  renderGroup, uniform,
   uv,
   vec3,
   vec4,
@@ -36,7 +36,7 @@ export class Dust {
   private readonly material: SpriteNodeMaterial;
   alive = 0;
   /** 0 = dry dust, 1 = mud splashes (heavier, browner, more of them). */
-  readonly mud = uniform(0);
+  readonly mud = uniform(0).setGroup(renderGroup);
 
   constructor(group: Group) {
     // xyz = position, w = age 0..1 (1 = dead).

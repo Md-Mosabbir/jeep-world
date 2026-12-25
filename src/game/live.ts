@@ -89,7 +89,6 @@ export async function startScene(canvas: HTMLCanvasElement, opts: StartOptions):
   canvas.addEventListener('webglcontextlost', onContextLost);
 
   const kit = createScheduler({ budgetMs: BUDGET_MS, policy: 'priority-aging' });
-  const lastRan = new Map<string, number>();
   let demo: Demo;
   try {
     const { createDemo } = await withTimeout(import('./scene'), SCENE_TIMEOUT_MS, 'Loading the scene');
@@ -98,7 +97,6 @@ export async function startScene(canvas: HTMLCanvasElement, opts: StartOptions):
         quality: QUALITY[opts.quality],
         forceWebGL: !webgpu,
         ...opts.demo,
-        staleness: name => kit.frame - (lastRan.get(name) ?? kit.frame),
       }),
       SCENE_TIMEOUT_MS,
       'Setting up the scene',
@@ -123,10 +121,7 @@ export async function startScene(canvas: HTMLCanvasElement, opts: StartOptions):
       ...job,
       name,
       ...(mandatory ? { mandatory, last: true } : {}),
-      run: ({ frame }) => {
-        layer.render(demo.renderer, demo.now());
-        lastRan.set(name, frame);
-      },
+      run: () => layer.render(demo.renderer, demo.now()),
     });
 
   let failures = 0;

@@ -1,4 +1,5 @@
-import { InstancePool } from "./instance-pool";
+import { InstancePool, moreNode, placeNode } from "./instance-pool";
+import { KindTable } from "./kind-table";
 /**
  * The prop kit: everything in the world that is not a tree, a bush, Bruno's
  * white flowers or a rock. Basalt column clusters, rail fences and lamps along
@@ -29,18 +30,20 @@ import {
 } from "three/webgpu";
 import {
   Fn,
+  If,
   attribute,
   cos,
   normalLocal,
   positionLocal,
   sin,
+  varying,
   vec3,
 } from "three/tsl";
 import { Builder, at } from "./builder";
 import { PLANTS, PLANT_KINDS, type PlantKind, type PlantSpec } from "../world/plants";
 import type { Models } from "./models";
 import type { Town } from "./town";
-import { plantMaterial } from "./plant-material";
+import { plantCells, plantMaterial } from "./plant-material";
 import { MARKET, STRUCTURES, STRUCTURE_KINDS, WINDMILL, type StructureKind } from "../world/structures";
 import { PIECES, PIECE_KINDS, type PieceKind } from "../world/pieces";
 import { blueprintGeometry, type Blueprint } from "../world/blueprint";
@@ -1034,11 +1037,23 @@ export function yaw(p: Node<"vec3">, a: Node<"float">): Node<"vec3"> {
   ) as unknown as Node<"vec3">;
 }
 
+/** A built thing's row in the table: the hub its sails turn about and how fast; its glow at night, by day, and how bright. */
+const thingCells = ({ spins, glowAtNight, glowAlways, glowGain = 1.5 }: KindSpec): [number, number, number, number][] => [
+  spins ? [spins.hub[0], spins.hub[1], spins.rate, 0] : [0, 0, 0, 0],
+  [...((glowAtNight ? [0.9, 0.12] : glowAlways ? [0.75, 0.3] : [0, 0]) as [number, number]), glowGain, 0],
+];
+
 export class Kit {
   readonly pools = {} as Record<KitKind, InstancePool>;
   private readonly materials: { dispose(): void }[] = [];
 
+  private readonly plants = new KindTable(3, PLANT_KINDS.length);
+  private readonly things = new KindTable(2, ALL_KINDS.length);
+
   constructor(group: Group, opts: KitOptions) {
+    // One material for the downloaded plants and one for all that is built, so two shaders for nearly 200 kinds.
+    const plantLook = this.track(plantMaterial(opts, this.plants));
+    const builtLook = this.track(this.material(opts));
     for (const kind of ALL_KINDS) {
       const spec = KINDS[kind];
       const cap =
@@ -1047,8 +1062,10 @@ export class Kit {
       const { plant } = spec;
       const built = plant?.shape;
       const shape = built ? blueprintGeometry(built) : plant ? opts.models?.shapes[plant.model!].clone() : spec.geometry!(opts.models?.town ?? null);
-      const pool = new InstancePool(shape ?? new BufferGeometry(), cap);
-      pool.mesh.material = plant && !built ? this.track(plantMaterial(opts, pool, plant)) : this.material(opts, pool, built && plant.glow ? { ...spec, glowAlways: true } : spec);
+      const drawn = plant && !built;
+      const row = drawn ? this.plants.add(...plantCells(plant)) : this.things.add(...thingCells(built && plant.glow ? { ...spec, glowAlways: true } : spec));
+      const pool = new InstancePool(shape ?? new BufferGeometry(), cap, row);
+      pool.mesh.material = drawn ? plantLook : builtLook;
       // Without the files (or, in tests, without a browser) there is nothing to draw it with.
       pool.enabled = !plant || !!built || !!opts.models?.texture;
       pool.mesh.visible = pool.enabled;
@@ -1064,30 +1081,28 @@ export class Kit {
     return m;
   }
 
-  private material(o: KitOptions, pool: InstancePool, spec: KindSpec) {
-    const inst = pool.instNode();
-    const extra = pool.extraNode();
+  /** One material for everything that is built; `things` holds what differs. */
+  private material(o: KitOptions) {
+    const inst = placeNode();
+    const extra = moreNode();
+    const turning = this.things.read(0, extra.z);
+    const glowing = varying(this.things.read(1, extra.z));
     const glow = attribute<"float">("glow", "float");
     const colour: Node<"vec3"> = attribute<"vec3">("color", "vec3");
-    const glowNode = spec.glowAtNight
-      ? glow.mul(o.night.mul(0.9).add(0.12))
-      : spec.glowAlways
-        ? glow.mul(o.night.mul(0.75).add(0.3))
-        : null;
     const m = defaultMaterial(o.ctx, {
       colorNode: o.painted ? skinned(colour, attribute<"vec3">("look", "vec3"), o.perlin) : colour,
       groundY: extra.y,
-      ...(glowNode ? { glowNode: glowNode as unknown as Node<"float"> } : {}),
-      ...(spec.glowGain ? { glowGain: spec.glowGain } : {}),
+      glowNode: glow.mul(o.night.mul(glowing.x).add(glowing.y)) as unknown as Node<"float">,
+      glowGain: glowing.z as unknown as Node<"float">,
     });
     m.positionNode = Fn(() => {
       const p = vec3(positionLocal).toVar();
       const n = vec3(normalLocal).toVar();
-      if (spec.spins) {
-        // Sails and blades turn about the hub with the wind's own clock.
-        const [hx, hy] = spec.spins.hub;
+      // Sails and blades turn about the hub with the wind's own clock.
+      If(turning.z.notEqual(0), () => {
+        const [hx, hy] = [turning.x, turning.y];
         const s = attribute<"float">("spin", "float");
-        const a = o.wind.localTime.mul(spec.spins.rate).mul(s);
+        const a = o.wind.localTime.mul(turning.z).mul(s);
         const c = cos(a);
         const sn = sin(a);
         const dx = p.x.sub(hx);
@@ -1102,12 +1117,11 @@ export class Kit {
         n.assign(
           vec3(n.x.mul(c).sub(n.y.mul(sn)), n.x.mul(sn).add(n.y.mul(c)), n.z),
         );
-      }
+      });
       normalLocal.assign(yaw(n, extra.x));
       const world = inst.xyz.add(yaw(p, extra.x).mul(inst.w));
       return world;
     })();
-    this.materials.push(m);
     return m;
   }
 
@@ -1124,6 +1138,8 @@ export class Kit {
       p.geometry.dispose();
     }
     for (const m of this.materials) m.dispose();
+    this.plants.dispose();
+    this.things.dispose();
   }
 }
 

@@ -11,6 +11,7 @@ import type { V3 } from '../physics/math';
 import { GRAVITY, type PhysicsWorld } from '../physics/physics-world';
 import { RAPIER } from '../physics/rapier';
 import { defaultMaterial, type ShadingContext } from '../scene/foliage';
+import { lookAtMesh, type PoolView } from '../scene/instance-pool';
 import { linear } from '../scene/palette';
 import { skinned } from '../scene/skins';
 import { PADS, PAD_SIZES, type Catapults as Places, type Pad, type PadSize } from '../world/catapults';
@@ -262,6 +263,12 @@ export class CatapultField {
     if (vy > 0 || up > CUSHION) return;
     const slow = Math.hypot(vx, vz) > RUN ? -dt * 1.8 : 0;
     jeep.shove([vx * slow, vy < -SOFT ? Math.min(1, dt * 9) * (-SOFT - vy) : 0, vz * slow]);
+  }
+
+  /** Every frame, after the camera moved: leaves out what is behind it. */
+  look(view: PoolView): void {
+    for (const size of PAD_SIZES) for (const m of [this.base[size], this.plate[size]]) lookAtMesh(m, view, 1);
+    lookAtMesh(this.lamps, view, 1);
   }
 
   private draw(): void {

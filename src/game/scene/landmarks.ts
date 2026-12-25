@@ -20,7 +20,7 @@ import {
   Vector3,
   type Node,
 } from "three/webgpu";
-import { float, positionLocal, uniform, vec3 } from "three/tsl";
+import { float, positionLocal, renderGroup, uniform, vec3 } from "three/tsl";
 import type { Chunk } from "./chunks";
 import { CHUNK_SIZE } from "./chunks";
 import { LANTERN_Y, SPEEDCAM_LENS, planLandmarks, type Kit, type LandmarkKind } from "./kit";
@@ -68,7 +68,7 @@ export class Landmarks {
   private readonly beamGeometry: ConeGeometry;
   private readonly flashMesh: Mesh;
   private readonly flashMaterial: MeshBasicNodeMaterial;
-  private readonly flashLevel = uniform(0);
+  private readonly flashLevel = uniform(0).setGroup(renderGroup);
   private angle = 0;
   /** Cameras already read on this pass (by z), so one pass gives one reading. */
   private readonly read = new Set<number>();

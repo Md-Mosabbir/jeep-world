@@ -36,6 +36,7 @@ import {
   WebGPURenderer,
   type Node,
 } from "three/webgpu";
+import { heedStill } from "./still";
 import {
   attribute,
   color,
@@ -157,8 +158,8 @@ import { AirScore, type AirView } from "./airscore";
 import type { Orbit } from "../input/look";
 import { RAPIER, loadRapier } from "../physics/rapier";
 
-/** Staleness (frames since a job last ran) at which the minimap starts to grey out, and is fully grey. */
-export const STALE_FROM_FRAMES = 2;
+/** Frames the minimap has waited for its turn at which it starts to grey out, and is fully grey. */
+export const STALE_FROM_FRAMES = 12;
 export const STALE_FULL_FRAMES = 90;
 
 export interface DemoOptions {
@@ -170,8 +171,6 @@ export interface DemoOptions {
   devicePixelRatio?: number;
   /** Starting pressure. Default 1. */
   pressure?: number;
-  /** Frames since the job last ran; the minimap greys out with it. */
-  staleness?: (jobName: string) => number;
   /** World seed. Default 1337. */
   seed?: number;
   /** Loads the jeep model. Default: fetch(). Return null to use the box jeep. */
@@ -351,9 +350,18 @@ export interface Demo {
 }
 
 const FOV = 55;
-const MAP_SIZE = 256;
 /** Half the width of the ground the minimap shows (m). */
 const MAP_HALF = 90;
+/**
+ * And of its picture, which has north at the top. The composite pass turns it with the jeep and
+ * slides it along every frame, so the map moves smoothly though it is drawn only now and then.
+ */
+const MAP_TAKEN = 126;
+const MAP_SIZE = 360;
+/** Drawn anew when the jeep has gone this far (m), or when it is this old (s); sooner with friends on it. */
+const MAP_MOVED = 22;
+const MAP_OLD = 1.2;
+const MAP_OLD_TOGETHER = 0.12;
 
 function staleAmount(frames: number): number {
   if (Number.isNaN(frames)) return 0;
@@ -440,6 +448,7 @@ export async function createDemo(
     powerPreference: "high-performance",
   });
   await renderer.init();
+  heedStill(renderer);
   const gpu = gpuInfo(renderer.backend);
   let quality = opts.quality ?? QUALITY.medium;
   const dpr = opts.devicePixelRatio ?? (globalThis.devicePixelRatio || 1);
@@ -784,10 +793,10 @@ export async function createDemo(
   camera.layers.enable(1);
   const look = new Vector3();
   const mapCam = new OrthographicCamera(
-    -MAP_HALF,
-    MAP_HALF,
-    MAP_HALF,
-    -MAP_HALF,
+    -MAP_TAKEN,
+    MAP_TAKEN,
+    MAP_TAKEN,
+    -MAP_TAKEN,
     1,
     600,
   );
@@ -906,6 +915,13 @@ export async function createDemo(
   let lastT = Number.NaN;
   /** How long the last frame took (s). */
   let frameDt = 0;
+  /** The minimap draws the whole world a second time, so it keeps its picture for as long as that will do. */
+  let mapAge = Infinity;
+  /** Frames for which a new one has been wanted. */
+  let mapLate = 0;
+  const mapWanted = () =>
+    mapAge > (others.followed.size ? MAP_OLD_TOGETHER : MAP_OLD) ||
+    Math.hypot(vehicle.x - mapCam.position.x, vehicle.z - mapCam.position.z) > MAP_MOVED;
   /** Set while the page is paused: each stepped frame then moves the world by one 60 Hz frame. */
   let held = false;
   const _jeepScreen = new Vector3();
@@ -918,6 +934,7 @@ export async function createDemo(
         : Math.min(0.1, Math.max(0, t - lastT));
     lastT = t;
     frameDt = real;
+    mapAge += real;
     // Slow motion slows everything but the camera.
     const dt = slowMotion.step(real);
     friendBodies.follow(others.followed, dt);
@@ -1089,6 +1106,8 @@ export async function createDemo(
     grass.view(camera);
     poolView.update(camera, vehicle, cycle.lightDir.value);
     props.look(poolView);
+    bombs.look(poolView);
+    catapults.look(poolView);
     castles.see(camera, vehicle.x, vehicle.y, vehicle.z, !director);
     sun.target.position.set(vehicle.x, vehicle.y, vehicle.z);
     const ld = cycle.lightDir.value;
@@ -1108,9 +1127,9 @@ export async function createDemo(
       0.5 - _jeepScreen.y * 0.5,
       jeepDist,
     );
-    composite.mapStale.value = opts.staleness
-      ? staleAmount(opts.staleness("minimap"))
-      : 0;
+    mapLate = mapWanted() ? mapLate + 1 : 0;
+    composite.mapStale.value = staleAmount(mapLate);
+    composite.turnMap(MAP_HALF / MAP_TAKEN, vehicle.forwardX, vehicle.forwardZ, (vehicle.x - mapCam.position.x) / MAP_TAKEN, (vehicle.z - mapCam.position.z) / MAP_TAKEN);
   };
 
   const startedAt = performance.now();
@@ -1211,14 +1230,16 @@ export async function createDemo(
   let sound: ((s: SoundState, dt: number) => void) | null = null;
   let soundActive: () => boolean = () => false;
   let lastSound = Number.NaN;
-  /** Plants up to `most` bare chunks, the ones nearest the jeep first. */
-  const plantNearest = (most: number, within = Infinity): void => {
-    const away = (c: Chunk) => Math.hypot((c.cx + 0.5) * CHUNK_SIZE - vehicle.x, (c.cz + 0.5) * CHUNK_SIZE - vehicle.z);
-    [...field.chunks.values()]
-      .filter((c) => c.mesh && !c.propsPlaced && away(c) < within)
-      .sort((a, b) => away(a) - away(b))
-      .slice(0, most)
-      .forEach((c) => props.place(c));
+  const away = (c: Chunk) => Math.hypot((c.cx + 0.5) * CHUNK_SIZE - vehicle.x, (c.cz + 0.5) * CHUNK_SIZE - vehicle.z);
+  /** The bare chunk nearest the jeep. */
+  const nearestBare = (): Chunk | undefined => {
+    let best: Chunk | undefined;
+    for (const c of field.chunks.values()) if (c.mesh && !c.propsPlaced && (!best || away(c) < away(best))) best = c;
+    return best;
+  };
+  /** Plants every bare chunk this near the jeep, at once. */
+  const plantAll = (within: number): void => {
+    for (const c of field.chunks.values()) if (c.mesh && !c.propsPlaced && away(c) < within) props.place(c);
   };
   const layers: Record<JobName | "draw", Layer> = {
     // Near ground first; then a few rows of the far land.
@@ -1227,8 +1248,10 @@ export async function createDemo(
       else farLand.build(3);
     }),
     props: new CpuLayer(() => {
-      // More at a time when frames are long anyway, as with the grass.
-      plantNearest(Math.min(8, Math.max(2, Math.round(frameDt * 40))));
+      // Longer when frames are long anyway, as with the grass, and when much is waiting.
+      let waiting = 0;
+      for (const c of field.chunks.values()) if (c.mesh && !c.propsPlaced) waiting++;
+      props.plantFor(Math.min(5, Math.max(2, frameDt * 120)) * (waiting > 8 ? 2 : 1), nearestBare);
     }),
     grass: new CpuLayer(() => {
       // More at a time when frames are long anyway, so a slow machine catches up too.
@@ -1407,11 +1430,14 @@ export async function createDemo(
     ),
     minimap: new GpuLayer(
       (r) => {
+        mapAge = 0;
         mapCam.position.set(vehicle.x, vehicle.y + 300, vehicle.z);
-        mapCam.up.set(vehicle.forwardX, 0, vehicle.forwardZ);
+        mapCam.up.set(0, 0, 1);
         mapCam.lookAt(vehicle.x, vehicle.y, vehicle.z);
         props.foliage.seeThrough.value = 0;
         props.forMap(true);
+        // The arrow stands for it: the jeep will have moved on while this picture is shown.
+        jeep.root.visible = false;
         // three redraws the sun's shadow map once per camera per frame; the
         // minimap reuses the main view's instead of paying for its own.
         const shadowWas = sun.shadow.autoUpdate;
@@ -1421,6 +1447,7 @@ export async function createDemo(
         sun.shadow.autoUpdate = shadowWas;
         props.foliage.seeThrough.value = 1;
         props.forMap(false);
+        jeep.root.visible = true;
       },
       (r) => compileInto(r, scene, mapCam, mapRT),
     ),
@@ -1450,6 +1477,7 @@ export async function createDemo(
       return false;
     },
     grass: () => grass.ready,
+    minimap: mapWanted,
     dust: () =>
       dust.busy || Math.abs(vehicle.speed) > 2.5 || cycle.night.value > 0.3,
     // Waits like a process on I/O while the jeep stands still: nothing new to draw.
@@ -1576,7 +1604,7 @@ export async function createDemo(
   );
   grass.layout();
   // Compile the rain, the lightning and the fire now, so the first storm or blast does not stall a frame.
-  const weatherMeshes = [rain.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), ...Object.values(toys.meshes), windLines.mesh, ...tornado.meshes, ...catapults.meshes, ...caves.meshes];
+  const weatherMeshes = [rain.mesh, boost.speedLines.mesh, ...lightnings.meshes, ...explosions.meshes, ...Object.values(bombs.meshes), ...Object.values(toys.meshes), windLines.mesh, ...tornado.meshes, ...catapults.meshes, ...caves.meshes];
   const shown = weatherMeshes.map((m) => m.visible);
   for (const m of weatherMeshes) m.visible = true;
   // A layer that fails here is compiled by its first drawing instead.
@@ -1658,7 +1686,7 @@ export async function createDemo(
         field.focus(x, z);
         field.build(Infinity);
         // The plants and grass close by too; the rest follows over the next frames.
-        plantNearest(Infinity, 110);
+        plantAll(110);
         grass.follow(x, z);
         grass.layout(160);
         castles.finish(x, z);

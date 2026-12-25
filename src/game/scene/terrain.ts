@@ -14,6 +14,7 @@ import { air, cutGround, doorway, nearOpening, type Cave } from '../world/caves'
 import { PAD_REACH, STRUCTURE_CELL, Sites } from '../world/sites';
 import { underCastle } from '../world/castle/layout';
 import { isCastle } from '../world/structures';
+import { remember, rememberNumber } from '../world/memo';
 import { hash2 } from './hash';
 
 export { hash2 };
@@ -164,12 +165,21 @@ export class World {
     this.n1 = new Simplex2(seed);
     this.n2 = new Simplex2(seed + 101);
     this.n3 = new Simplex2(seed + 202);
+    // Asked many times for the same places, and slow to work out.
+    const roadX = rememberNumber(4096, z => this.roadAt(z));
+    const roadHeight = rememberNumber(4096, z => this.bedAt(z));
+    this.roadX = z => roadX(z, 0);
+    this.roadHeight = z => roadHeight(z, 0);
+    this.biomes = remember(4096, (x, z) => this.biomesAt(x, z));
+    this.surface = rememberNumber(8192, (x, z) => this.surfaceAt(x, z));
+    this.height = rememberNumber(8192, (x, z) => this.heightAt(x, z));
     this.sites = new Sites(this);
     this.catapults = new Catapults(this);
   }
 
   /** x of the road's centre line at depth z. Two slow sines and a little noise: it weaves but never loops. */
-  roadX(z: number): number {
+  readonly roadX: (z: number) => number;
+  private roadAt(z: number): number {
     return 46 * Math.sin(z / 230) + 21 * Math.sin(z / 97 + 1.3) + 9 * this.n3.noise(z / 160, 7.7);
   }
 
@@ -192,7 +202,8 @@ export class World {
   }
 
   /** Road bed height at depth z: the hills along the centre line, broad shapes only and smoothed, so the road rolls gently. */
-  roadHeight(z: number): number {
+  readonly roadHeight: (z: number) => number;
+  private bedAt(z: number): number {
     let sum = 0;
     for (let k = -2; k <= 2; k++) {
       const zz = z + k * 15;
@@ -213,7 +224,8 @@ export class World {
   }
 
   /** How much of each biome there is here. The start of the road is always meadow. */
-  biomes(x: number, z: number): Weights {
+  readonly biomes: (x: number, z: number) => Readonly<Weights>;
+  private biomesAt(x: number, z: number): Weights {
     const home = smooth(420, 160, Math.hypot(x, z));
     const wx = x + 45 * this.n1.noise(x / 210, z / 210);
     const wz = z + 45 * this.n1.noise(x / 210 - 40, z / 210 + 40);
@@ -286,7 +298,8 @@ export class World {
   }
 
   /** Ground height in metres, with structures' level ground and the caves cut in. */
-  height(x: number, z: number): number {
+  readonly height: (x: number, z: number) => number;
+  private heightAt(x: number, z: number): number {
     let h = this.catapults.levelled(x, z, this.surface(x, z));
     for (const s of this.sites.structuresNear(x, z, 45)) {
       const d = Math.hypot(x - s.x, z - s.z) / s.radius;
@@ -330,7 +343,8 @@ export class World {
   }
 
   /** The land itself, before structures and caves. */
-  surface(x: number, z: number): number {
+  readonly surface: (x: number, z: number) => number;
+  private surfaceAt(x: number, z: number): number {
     let h = this.hills(x, z) + this.relief(x, z);
     // Lakes: a round basin, blended back into the hills around it.
     const cx = Math.floor(x / LAKE_CELL);

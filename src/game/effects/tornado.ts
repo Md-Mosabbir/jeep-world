@@ -387,6 +387,9 @@ export class Tornado {
     });
   }
 
+  private frame = 0;
+  private readonly under = new Float32Array(STROKES * 2);
+
   private placeStrokes(m: Moment): void {
     const { strokes, land } = this;
     // Only drawn where you could read them.
@@ -396,12 +399,15 @@ export class Tornado {
     const r = DOOM;
     const long = ((2 * Math.PI * r) / STROKES) * 0.62;
     const grown = strengthOf(this.strength);
+    const ask = this.frame++ % 4 === 0;
     for (let i = 0; i < STROKES; i++) {
       const a = (i / STROKES) * Math.PI * 2 - this.spin * 0.34;
       const half = long / 2 / r;
       const [x0, z0] = [m.x + Math.cos(a - half) * r, m.z + Math.sin(a - half) * r];
       const [x1, z1] = [m.x + Math.cos(a + half) * r, m.z + Math.sin(a + half) * r];
-      const [y0, y1] = [land.height(x0, z0), land.height(x1, z1)];
+      // As with its dust: the ground is asked for every few frames only.
+      if (ask) (this.under[i * 2] = land.height(x0, z0)), (this.under[i * 2 + 1] = land.height(x1, z1));
+      const [y0, y1] = [this.under[i * 2]!, this.under[i * 2 + 1]!];
       _p.set((x0 + x1) / 2, (y0 + y1) / 2 + 0.3, (z0 + z1) / 2);
       _m.lookAt(_s.set(x1, y1, z1), new Vector3(x0, y0, z0), UP);
       _q.setFromRotationMatrix(_m);

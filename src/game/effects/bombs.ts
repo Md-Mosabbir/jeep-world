@@ -7,6 +7,7 @@
 import { InstancedMesh, Matrix4, Quaternion, Euler, Vector3, type Group, type Node } from 'three/webgpu';
 import { attribute } from 'three/tsl';
 import { defaultMaterial, type ShadingContext } from '../scene/foliage';
+import { lookAtMesh, type PoolView } from '../scene/instance-pool';
 import { BOMBS, BOMB_KINDS, bombKey, bombsNear, type Bomb, type BombCells, type BombKind, type BombLand } from '../world/bombs';
 import type { Explosions } from './explosions';
 
@@ -212,6 +213,11 @@ export class Bombs {
       o.fuse = Math.min(o.fuse ?? Infinity, wait);
     }
     this.onBlast({ kind, x, y, z });
+  }
+
+  /** Every frame, after the camera moved: leaves out what is behind it. */
+  look(view: PoolView): void {
+    for (const kind of BOMB_KINDS) lookAtMesh(this.meshes[kind], view, 1);
   }
 
   private draw(): void {

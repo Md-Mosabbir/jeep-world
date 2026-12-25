@@ -9,6 +9,7 @@
  * whenever its turn is over. They are drawn only where no detailed chunk is.
  */
 import { BufferAttribute, BufferGeometry, Mesh, Vector3, type Group, type Node } from 'three/webgpu';
+import { still } from './still';
 import { attribute, float, max, mix, normalWorld, positionWorld, renderGroup, step, uniform, vec3 } from 'three/tsl';
 import { mixColour, mixLake } from '../world/biomes';
 import { defaultMaterial, type ShadingContext } from './foliage';
@@ -191,9 +192,9 @@ export class FarLand {
       const step = steps.next();
       if (!step.done) continue;
       this.work = null;
-      tile.mesh = new Mesh(step.value, this.material);
-      tile.mesh.matrixAutoUpdate = false;
-      this.group.add(tile.mesh);
+      const mesh = (tile.mesh = still(new Mesh(step.value, this.material)));
+      mesh.matrixAutoUpdate = false;
+      this.group.add(mesh);
       this.settle();
     } while (performance.now() < end);
   }

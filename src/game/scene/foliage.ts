@@ -39,6 +39,7 @@ import {
   FrontSide,
   HalfFloatType,
   InstancedBufferAttribute,
+  type InstancedBufferGeometry,
   LinearFilter,
   Matrix4,
   CircleGeometry,
@@ -57,7 +58,9 @@ import {
   Color,
   CylinderGeometry,
 } from "three/webgpu";
-import { InstancePool } from "./instance-pool";
+import { still } from "./still";
+import { InstancePool, moreNode, placeNode } from "./instance-pool";
+import { KindTable } from "./kind-table";
 import { frost, leafAutumn } from "./snow";
 import {
   Fn,
@@ -89,6 +92,7 @@ import {
   texture,
   uniform,
   uv,
+  varying,
   vec2,
   vec3,
   vec4,
@@ -210,9 +214,9 @@ export function perlinTexture(size = 128): DataTexture {
 export class Wind {
   readonly direction = uniform(
     new Vector2(Math.sin(Math.PI * 0.6), Math.cos(Math.PI * 0.6)),
-  );
-  readonly positionFrequency = uniform(0.5);
-  readonly strength = uniform(0.5);
+  ).setGroup(renderGroup);
+  readonly positionFrequency = uniform(0.5).setGroup(renderGroup);
+  readonly strength = uniform(0.5).setGroup(renderGroup);
   readonly localTime = uniform(0).setGroup(renderGroup);
   readonly timeFrequency = 0.1;
 
@@ -301,6 +305,9 @@ export function defaultMaterial(
   m.side = p.side ?? FrontSide;
   m.shadowSide = FrontSide;
   m.alphaTest = 0.1;
+  // outputNode decides the colour; saying so spares three asking each thing for these every frame.
+  m.emissiveNode = vec3(0);
+  m.opacityNode = float(1);
   const normal = p.normalNode ?? (normalWorld as unknown as Node<"vec3">);
   const alpha = p.alphaNode ?? float(1);
   const lightColor =
@@ -534,17 +541,18 @@ function trunkGeometry(kind: TreeKind): BufferGeometry {
 export function seasonal(
   base: Node<"vec3">,
   pick: Node<"float">,
-  evergreen = false,
+  /** 1 for leaves that keep their colour in autumn. */
+  evergreen: Node<"float"> = float(0),
 ): Node<"vec3"> {
   const fall = mix(
     mix(color("#e8b530"), color("#e0782a"), pick.mul(2).clamp(0, 1)),
     color("#c4402a"),
     pick.mul(2).sub(1).clamp(0, 1),
   );
-  const turned = evergreen ? base : mix(
+  const turned = mix(
     base,
     fall.mul(0.8),
-    leafAutumn.mul(pick.mul(0.35).add(0.65)),
+    leafAutumn.mul(pick.mul(0.35).add(0.65)).mul(evergreen.oneMinus()),
   );
   return mix(
     turned,
@@ -604,9 +612,9 @@ export class FolioFoliage {
   readonly vehicleDistance = uniform(10).setGroup(renderGroup);
   /** 1 in the main view, 0 for the minimap. */
   readonly seeThrough = uniform(1).setGroup(renderGroup);
-  readonly seeThroughEdgeMin = uniform(0.1);
-  readonly seeThroughEdgeMax = uniform(0.34);
-  readonly threshold = uniform(0.3);
+  readonly seeThroughEdgeMin = uniform(0.1).setGroup(renderGroup);
+  readonly seeThroughEdgeMax = uniform(0.34).setGroup(renderGroup);
+  readonly threshold = uniform(0.3).setGroup(renderGroup);
 
   readonly leaves: Record<FoliageKind, InstancePool>;
   readonly trunks: Record<TreeKind, InstancePool>;
@@ -617,7 +625,7 @@ export class FolioFoliage {
    * few pixels wide, and the full clusters made the minimap the most
    * expensive job on a phone.
    */
-  private readonly mapDiscs: Mesh[] = [];
+  private readonly mapDiscs: Mesh<InstancedBufferGeometry>[] = [];
   private readonly discGeometry = new CircleGeometry(1.1, 8).rotateX(
     -Math.PI / 2,
   );
@@ -626,31 +634,29 @@ export class FolioFoliage {
   private readonly sdf = foliageTexture();
   private readonly ballGeometry = foliageGeometry();
   private readonly materials: MeshLambertNodeMaterial[] = [];
+  /** Each kind's two colours; whether it keeps them in autumn, and whether the jeep shows through it. */
+  private readonly kinds = new KindTable(2, Object.keys(FOLIAGE_COLORS).length);
 
   constructor(group: Group, opts: FoliageOptions) {
     this.wind = new Wind(this.perlin);
     const { ctx } = opts;
 
     this.leaves = {} as Record<FoliageKind, InstancePool>;
+    // One material for all leaves, one for their discs, one for the trunks.
+    const leafLook = this.foliageMaterial(ctx);
+    const discLook = this.discMaterial();
+    const trunkLook = this.trunkMaterial(ctx);
     for (const kind of Object.keys(FOLIAGE_COLORS) as FoliageKind[]) {
-      const pool = new InstancePool(this.ballGeometry, opts.leafCapacity[kind]);
-      pool.mesh.material = this.foliageMaterial(
-        ctx,
-        pool,
-        FOLIAGE_COLORS[kind],
-        kind !== "bush",
-        EVERGREEN.includes(kind),
-      );
+      const [low, high] = FOLIAGE_COLORS[kind].map((c) => new Color(c).toArray() as [number, number, number]);
+      const row = this.kinds.add([...low!, EVERGREEN.includes(kind) ? 1 : 0], [...high!, kind === "bush" ? 0 : 1]);
+      const pool = new InstancePool(this.ballGeometry, opts.leafCapacity[kind], row);
+      pool.mesh.material = leafLook;
       pool.mesh.castShadow = opts.shadows;
       pool.mesh.receiveShadow = true;
       pool.mesh.layers.set(MAIN_VIEW_LAYER);
       group.add(pool.mesh);
       this.leaves[kind] = pool;
-      const disc = new Mesh(
-        this.discGeometry,
-        this.discMaterial(pool, FOLIAGE_COLORS[kind], EVERGREEN.includes(kind)),
-      );
-      disc.count = 2;
+      const disc = still(new Mesh(pool.wear(this.discGeometry), discLook));
       disc.frustumCulled = false;
       disc.matrixAutoUpdate = false;
       disc.layers.set(MAP_LAYER);
@@ -664,7 +670,7 @@ export class FolioFoliage {
         trunkGeometry(kind),
         opts.trunkCapacity[kind],
       );
-      pool.mesh.material = this.trunkMaterial(ctx, pool);
+      pool.mesh.material = trunkLook;
       pool.mesh.castShadow = opts.shadows;
       pool.mesh.receiveShadow = true;
       // Under the leaves from above, so the minimap leaves them out.
@@ -675,7 +681,7 @@ export class FolioFoliage {
     }
 
     this.flowers = new InstancePool(flowerGeometry(), opts.flowerCapacity);
-    this.flowers.mesh.material = this.flowerMaterial(ctx, this.flowers);
+    this.flowers.mesh.material = this.flowerMaterial(ctx);
     this.flowers.mesh.castShadow = opts.shadows;
     this.flowers.mesh.receiveShadow = true;
     // Smaller than a minimap pixel.
@@ -685,16 +691,13 @@ export class FolioFoliage {
   }
 
   /** Flat, lit disc on top of each leaf cluster, for the minimap only. */
-  private discMaterial(
-    pool: InstancePool,
-    colors: readonly [string, string],
-    evergreen: boolean,
-  ): MeshLambertNodeMaterial {
-    const inst = pool.instNode();
+  private discMaterial(): MeshLambertNodeMaterial {
+    const inst = placeNode();
+    const { low, high, evergreen } = this.look();
     const centre = inst.xyz;
     const m = new MeshLambertNodeMaterial();
     m.colorNode = seasonal(
-      mix(color(colors[0]), color(colors[1]), 0.6),
+      mix(low, high, 0.6) as unknown as Node<"vec3">,
       centre.x
         .mul(12.9898)
         .add(centre.z.mul(78.233))
@@ -714,20 +717,22 @@ export class FolioFoliage {
   syncMap(): void {
     const leaves = Object.values(this.leaves);
     this.mapDiscs.forEach((d, i) => {
-      d.count = Math.max(2, leaves[i]!.mapCount);
+      d.geometry.instanceCount = Math.max(1, leaves[i]!.mapCount);
       d.visible = leaves[i]!.mapCount > 0;
     });
   }
 
-  private foliageMaterial(
-    ctx: ShadingContext,
-    pool: InstancePool,
-    colors: readonly [string, string],
-    seeThrough: boolean,
-    evergreen: boolean,
-  ) {
-    const inst = pool.instNode();
-    const extra = pool.extraNode();
+  /** The kind's row of the table. */
+  private look() {
+    const kind = moreNode().z as unknown as Node<"float">;
+    const [a, b] = [varying(this.kinds.read(0, kind)), varying(this.kinds.read(1, kind))];
+    return { low: a.rgb, high: b.rgb, evergreen: a.a as unknown as Node<"float">, seeThrough: b.a as unknown as Node<"float"> };
+  }
+
+  private foliageMaterial(ctx: ShadingContext) {
+    const inst = placeNode();
+    const extra = moreNode();
+    const { low, high, evergreen, seeThrough } = this.look();
     const centre = inst.xyz;
     const scale = inst.w;
 
@@ -747,10 +752,10 @@ export class FolioFoliage {
     const m = defaultMaterial(ctx, {
       colorNode: seasonal(
         mix(
-          color(colors[0]),
-          color(colors[1]),
+          low,
+          high,
           normalWorld.dot(ctx.lightDir).smoothstep(0, 1),
-        ),
+        ) as unknown as Node<"vec3">,
         centre.x
           .mul(12.9898)
           .add(centre.z.mul(78.233))
@@ -777,7 +782,7 @@ export class FolioFoliage {
   }
 
   /** His foliageAlpha + alphaNode, with the see-through limited to leaves in front of the jeep. */
-  private foliageAlpha(seeThrough: boolean): Node<"float"> {
+  private foliageAlpha(seeThrough: Node<"float">): Node<"float"> {
     return Fn(() => {
       const rotated = rotateUV(
         uv(),
@@ -785,8 +790,8 @@ export class FolioFoliage {
         vec2(0.5),
       );
       const sdf = texture(this.sdf, rotated).r;
-      const alpha = float(0).toVar();
-      if (seeThrough) {
+      const alpha = sdf.toVar();
+      If(seeThrough.greaterThan(0.5), () => {
         const toVehicle = screenUV
           .sub(this.vehicleScreen)
           .mul(vec2(screenSize.x.div(screenSize.y), 1));
@@ -805,17 +810,15 @@ export class FolioFoliage {
             distanceFade.mul(this.threshold.oneMinus()).add(this.threshold),
           ),
         );
-      } else {
-        alpha.assign(sdf);
-      }
+      });
       alpha.subAssign(this.threshold);
       return alpha;
     })() as unknown as Node<"float">;
   }
 
-  private trunkMaterial(ctx: ShadingContext, pool: InstancePool) {
-    const inst = pool.instNode();
-    const extra = pool.extraNode();
+  private trunkMaterial(ctx: ShadingContext) {
+    const inst = placeNode();
+    const extra = moreNode();
     const m = defaultMaterial(ctx, {
       colorNode: attribute<"vec3">("color", "vec3"),
       groundY: extra.y,
@@ -830,9 +833,9 @@ export class FolioFoliage {
     return m;
   }
 
-  private flowerMaterial(ctx: ShadingContext, pool: InstancePool) {
-    const inst = pool.instNode();
-    const extra = pool.extraNode();
+  private flowerMaterial(ctx: ShadingContext) {
+    const inst = placeNode();
+    const extra = moreNode();
     const m = defaultMaterial(ctx, {
       colorNode: color("#ffffff") as unknown as Node<"vec3">,
       groundY: extra.y,
@@ -878,10 +881,13 @@ export class FolioFoliage {
       p.mesh.removeFromParent();
       geos.add(p.geometry);
     }
-    for (const d of this.mapDiscs) d.removeFromParent();
-    geos.add(this.discGeometry);
+    for (const d of this.mapDiscs) {
+      d.removeFromParent();
+      geos.add(d.geometry);
+    }
     for (const g of geos) g.dispose();
     for (const m of this.materials) m.dispose();
+    this.kinds.dispose();
     this.perlin.dispose();
     this.sdf.dispose();
   }

@@ -37,3 +37,22 @@
 .panel th { padding: 0; font-weight: 400; text-align: left; }
 .panel td, .panel th + th { text-align: right; }
 .panel tr[data-idle='true'] { color: #a0a0a0; }
+.bench {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  left: 50%;
+  translate: -50% 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  color: #fff;
+  background: rgba(29, 29, 29, 0.86);
+  font: 600 15px/1.3 var(--sans);
+  white-space: nowrap;
+}
+.bench p { margin: 0; font-variant-numeric: tabular-nums; }
+.bench button { padding: 8px 14px; border: 0; border-radius: 8px; color: inherit; background: #444; font: inherit; cursor: pointer; }
+.bench button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }

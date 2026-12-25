@@ -170,11 +170,42 @@ export class Props {
 
   /** Scatters the props of one chunk (deterministic per chunk), the work of one "props" job step. */
   place(c: Chunk): void {
+    if (this.work?.chunk === c) this.finish();
     if (c.propsPlaced) return;
+    const steps = this.steps(c);
+    while (!steps.next().done);
+  }
+
+  /** The chunk being planted, a few squares at a time. */
+  private work: { chunk: Chunk; steps: Generator<void, void> } | null = null;
+
+  private finish(): void {
+    const { work } = this;
+    this.work = null;
+    while (work && !work.steps.next().done);
+  }
+
+  /** Plants for up to `ms`: first what it had begun, then whatever `next` says. What it has no time to finish goes on in the next call. */
+  plantFor(ms: number, next: () => Chunk | undefined): void {
+    const t0 = performance.now();
+    do {
+      if (!this.work) {
+        const chunk = next();
+        if (!chunk) return;
+        this.work = { chunk, steps: this.steps(chunk) };
+      }
+      if (this.work.steps.next().done) this.work = null;
+    } while (performance.now() - t0 < ms);
+  }
+
+  private *steps(c: Chunk): Generator<void, void> {
     const w = this.world;
     const f = this.foliage;
     const owned: Owned[] = [];
     const solids: (() => void)[] = [];
+    // From the start, so that a chunk dropped half planted gives everything back.
+    this.owned.set(c.key, owned);
+    this.solids.set(c.key, solids);
     const cell = 8;
     const cells = CHUNK_SIZE / cell;
     const d = this.opts.density;
@@ -182,6 +213,7 @@ export class Props {
     const z0 = c.cz * CHUNK_SIZE;
     // Nothing grows through what is built here.
     const built = planKit(w, c.cx, c.cz, CHUNK_SIZE, d);
+    yield;
     const taken = [
       ...takenBy(built),
       ...takenBy(planLandmarks(w, c.cx, c.cz, CHUNK_SIZE)),
@@ -190,6 +222,7 @@ export class Props {
     ];
     for (let j = 0; j < cells; j++) {
       for (let i = 0; i < cells; i++) {
+        if (i % 2 === 0) yield;
         const gx = c.cx * cells + i;
         const gz = c.cz * cells + j;
         const h = (k: number) => hash2(gx, gz, w.seed + k * 7919);
@@ -308,7 +341,13 @@ export class Props {
         }
       }
     }
-    for (const p of planFlora(w, c.cx, c.cz, CHUNK_SIZE, d)) if (!isTaken(taken, p.x, p.z, 0)) this.plant(owned, solids, p.kind, p.x, p.z, p.scale, p.yaw);
+    yield;
+    const flora = planFlora(w, c.cx, c.cz, CHUNK_SIZE, d);
+    for (const [n, p] of flora.entries()) {
+      if (n % 24 === 0) yield;
+      if (!isTaken(taken, p.x, p.z, 0)) this.plant(owned, solids, p.kind, p.x, p.z, p.scale, p.yaw);
+    }
+    yield;
     // The kit: landmarks, things along the road, small things on the grass.
     for (const p of built) {
       if (p.kind in PLANTS) {
@@ -323,8 +362,6 @@ export class Props {
       const solid = isKit(p.kind) ? KIT_SOLIDS[p.kind] : null;
       if (solid) this.block(solids, solid, p.x, y - p.sink * p.scale, p.z, p.yaw, p.scale);
     }
-    this.owned.set(c.key, owned);
-    this.solids.set(c.key, solids);
     c.propsPlaced = true;
   }
 
@@ -353,6 +390,7 @@ export class Props {
 
   /** Gives a dropped chunk's slots back. */
   release(c: Chunk): void {
+    if (this.work?.chunk === c) this.work = null;
     const owned = this.owned.get(c.key);
     if (!owned) return;
     for (const [pool, slot] of owned) pool.release(slot);

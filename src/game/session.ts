@@ -365,6 +365,11 @@ export class Session {
     this.applyDriver();
   }
 
+  /** Back to whoever should drive now, after something else has. */
+  resume(): void {
+    this.applyDriver();
+  }
+
   private applyDriver(): void {
     const held = !!this.run && performance.now() < this.run.goAt;
     const parked = held || !this.playing;

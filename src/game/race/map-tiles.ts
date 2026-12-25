@@ -14,7 +14,7 @@ export interface MapWorld {
   surface(x: number, z: number): number;
   water(x: number, z: number): { d: number } | null;
   roadX(z: number): number;
-  sites: { structuresNear(x: number, z: number, room: number): { x: number; z: number; radius: number }[] };
+  sites: { structuresNear(x: number, z: number, room: number): readonly { x: number; z: number; radius: number }[] };
 }
 
 export class MapTiles {

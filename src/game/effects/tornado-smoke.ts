@@ -61,6 +61,8 @@ const CLOUDS = [
 ] as const;
 /** Columns round the dust, and the radii the land is measured at. */
 const COLUMNS = 48;
+/** Frames between two looks at the ground its skirts lie on. */
+const DRAPE_EVERY = 4;
 const RINGS = [24, 32, 42, 56, 74] as const;
 
 interface Sheet {
@@ -284,11 +286,14 @@ export class TornadoSmoke {
     return new Mesh(g, m);
   }
 
+  private frame = 0;
+
   /** Every frame it is about. `foot`: the height its meshes stand at. */
   place(m: Moment, foot: number, jeep: { x: number; y: number; z: number }, height: (x: number, z: number) => number): void {
     this.jeep.value.set(jeep.x, jeep.y, jeep.z);
     for (const mesh of this.meshes) mesh.position.set(m.x, foot, m.z);
-    if (!this.draped.length) return;
+    // The ground under it hardly changes in a few frames, and asking for its height is the dear part.
+    if (!this.draped.length || this.frame++ % DRAPE_EVERY) return;
     for (let i = 0; i < COLUMNS; i++) {
       const a = (i / COLUMNS) * TAU;
       RINGS.forEach((r, k) => (this.heights[k * COLUMNS + i] = height(m.x + Math.cos(a) * r, m.z + Math.sin(a) * r) - foot));

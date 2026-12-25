@@ -55,3 +55,8 @@
 }
 .touch { display: none; }
 @media (pointer: coarse) { .touch { display: block; } }
+.bench { width: 100%; margin-bottom: 10px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.bench th, .bench td { padding: 5px 0 5px 10px; text-align: right; font-weight: 400; border-top: 1px solid #444; }
+.bench th:first-child { padding-left: 0; text-align: left; }
+.bench thead th { border: 0; color: #c9c9c9; font-size: 13px; }
+.bench tbody tr:last-child > * { font-weight: 700; }

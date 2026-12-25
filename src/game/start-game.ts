@@ -4,6 +4,7 @@
  *
  * ?renderer=webgl|webgpu picks the backend. ?tornado calls up a tornado as soon as you drive.
  */
+import { runBenchmark, type BenchResult } from './benchmark';
 import { mountFullscreen } from './fullscreen';
 import type { TornadoView } from './effects/tornado';
 import { loadBindings, type Bindings } from './input/bindings';
@@ -33,6 +34,8 @@ export interface Game {
   setBindings(b: Bindings): void;
   /** Frame rate and what each job costs, for the stats view. */
   stats: () => Stats;
+  /** Drives a fixed route and counts frames. Null when stopped. */
+  benchmark: (stop: AbortSignal, told: (place: string, left: number) => void) => Promise<BenchResult | null>;
   /** The tornado around now, for the arrow to it. */
   tornado: () => TornadoView | null;
   /** The air-time score right now. */
@@ -139,6 +142,11 @@ export async function startGame(stage: HTMLElement, { quality, at, onFault }: Ga
     world: demo.world,
     where: () => ({ x: vehicle.x, z: vehicle.z, heading: vehicle.heading }),
     stats: () => readStats(run),
+    benchmark: async (stop, told) => {
+      const result = await runBenchmark(demo, stop, told);
+      friends.resume();
+      return result;
+    },
     tornado: () => demo.tornado.view,
     air: () => demo.air,
     readout: () => ({

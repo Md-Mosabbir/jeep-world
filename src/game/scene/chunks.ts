@@ -16,6 +16,7 @@ import {
   type Group,
   type Material,
 } from "three/webgpu";
+import { still } from "./still";
 import { mixColour, mixLake, mixWater } from "../world/biomes";
 import { GROUND_SQUARE } from "../physics/physics-world";
 import { CAVE_BOUND, doorway } from "../world/caves";
@@ -317,7 +318,21 @@ export class ChunkField {
   /** Called when a chunk that was there already is drawn finer or coarser. */
   onSwap: ((c: Chunk) => void) | null = null;
   /** Lake surfaces, drawn as a child of the chunk that holds them. */
-  waterMaterial: Material | null = null;
+  private water: Material | null = null;
+  get waterMaterial(): Material | null {
+    return this.water;
+  }
+  set waterMaterial(m: Material | null) {
+    this.water = m;
+    if (!m) return;
+    // A lake of no size that is always there. Without it, three throws the water's shaders away
+    // with the last lake in sight and makes them again, in the middle of a frame, for the next.
+    const n = 4;
+    const always = still(new Mesh(buildWaterGeometry(new Float32Array(n * 3), new Float32Array(n).fill(1), new Float32Array(n), 1, () => ({ tint: [0, 0, 0], glow: 0, lava: 0 }))!, m));
+    always.frustumCulled = false;
+    always.renderOrder = 1;
+    this.group.add(always);
+  }
   /** Extra load for the scheduler demo: build each chunk's geometry this many
    * more times and throw the copies away. Real work, same result. */
   extraBuilds = 0;
@@ -461,13 +476,13 @@ export class ChunkField {
         (copy.userData.water as BufferGeometry | null)?.dispose();
         copy.dispose();
       }
-      const mesh = new Mesh(g, this.material);
+      const mesh = still(new Mesh(g, this.material));
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
       const wg = g.userData.water as BufferGeometry | null;
       if (wg && this.waterMaterial) {
-        const water = new Mesh(wg, this.waterMaterial);
+        const water = still(new Mesh(wg, this.waterMaterial));
         water.matrixAutoUpdate = false;
         water.renderOrder = 1;
         mesh.add(water);

@@ -1,3 +1,4 @@
+import { BENCH_SECONDS, suggest, type BenchResult } from '@/game/benchmark';
 import { QUALITY_ORDER, type QualityName } from '@/game/scene/quality';
 import styles from './menu.module.css';
 
@@ -12,11 +13,44 @@ interface Props {
   ready: boolean;
   /** Friends are in this world right now. */
   together: boolean;
+  /** The last benchmark, if one was run on this visit. */
+  result: BenchResult | null;
+  /** Not while friends or a race are waiting. */
+  canBench: boolean;
+  onBench(): void;
   onChange(q: QualityName): void;
   onBack(): void;
 }
 
-export function GraphicsPanel({ quality, ready, together, onChange, onBack }: Props) {
+function Result({ result }: { result: BenchResult }) {
+  const { quality, places, fps, low, scale } = result;
+  const better = suggest(result);
+  return (
+    <>
+      <table className={styles.bench}>
+        <thead>
+          <tr><th scope="col">{`${ABOUT[quality].label}, ${result.graphics}`}</th><th scope="col">Average</th><th scope="col">Slowest 1%</th><th scope="col">Picture size</th></tr>
+        </thead>
+        <tbody>
+          {[...places, { name: 'All together', fps, low, scale }].map(p => (
+            <tr key={p.name}><th scope="row">{p.name}</th><td>{`${p.fps} fps`}</td><td>{`${p.low} fps`}</td><td>{`${Math.round(p.scale * 100)}%`}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      <p>
+        {better === quality
+          ? fps < 45
+            ? `${ABOUT[quality].label} is the lightest there is. Closing other tabs and programs can help.`
+            : `${ABOUT[quality].label} suits this device.`
+          : QUALITY_ORDER.indexOf(better) < QUALITY_ORDER.indexOf(quality)
+            ? `${ABOUT[better].label} would run more smoothly here.`
+            : `There is room to spare: you could try ${ABOUT[better].label}.`}
+      </p>
+    </>
+  );
+}
+
+export function GraphicsPanel({ quality, ready, together, result, canBench, onBench, onChange, onBack }: Props) {
   return (
     <section className={styles.panel} aria-labelledby="graphics-title">
       <h2 id="graphics-title">Graphics</h2>
@@ -32,7 +66,12 @@ export function GraphicsPanel({ quality, ready, together, onChange, onBack }: Pr
           </button>
         ))}
       </div>
-      <button type="button" className={styles.main} onClick={onBack} disabled={!ready}>{ready ? 'Done' : 'Building the world'}</button>
+      <h3>Benchmark</h3>
+      {result ? <Result result={result} /> : <p>Drives a fixed route for {BENCH_SECONDS} seconds and tells you how smoothly this device runs it.</p>}
+      <div className={styles.row}>
+        <button type="button" className={styles.main} onClick={onBack} disabled={!ready}>{ready ? 'Done' : 'Building the world'}</button>
+        <button type="button" onClick={onBench} disabled={!ready || !canBench}>{result ? 'Run it again' : 'Run the benchmark'}</button>
+      </div>
     </section>
   );
 }

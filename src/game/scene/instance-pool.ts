@@ -4,19 +4,25 @@
  * is only the part worth drawing: what the camera can see, what stands where
  * the sun's shadow map looks, and what the minimap shows.
  */
-import { DynamicDrawUsage, InstancedBufferAttribute, Mesh, type BufferGeometry, type Node, type PerspectiveCamera } from 'three/webgpu';
-import { instancedBufferAttribute } from 'three/tsl';
+import { DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, Vector3, type BufferGeometry, type InstancedMesh, type Node, type PerspectiveCamera } from 'three/webgpu';
+import { still } from './still';
+import { attribute } from 'three/tsl';
 
 /** How far from the jeep the shadow map and the minimap show things (m), with some to spare. */
 const SHADOW_ACROSS = 60;
 const SHADOW_REACH = 75;
-const MAP_REACH = 96;
+const MAP_REACH = 132;
 /** Things are looked over again when the camera has gone this far (m) or turned this much. The view tested is wider by more. */
 const MOVED = 3;
 const TURNED = Math.cos((3 * Math.PI) / 180);
 const WIDER = 1.16;
-/** three makes new shaders when a mesh goes from one instance to more, so there are always two; spare ones have no size. */
-const LEAST = 2;
+/** One is always there to draw; a spare one has no size. */
+const LEAST = 1;
+
+/** For the material of a pool's mesh: where one thing stands, and its size. */
+export const placeNode = () => attribute<'vec4'>('place', 'vec4') as unknown as Node<'vec4'>;
+/** Its angle, the height of the ground under it, and the number of its kind (kind-table.ts). */
+export const moreNode = () => attribute<'vec3'>('more', 'vec3') as unknown as Node<'vec3'>;
 
 /** What to draw for: the camera, the jeep and the sun. */
 export class PoolView {
@@ -95,7 +101,8 @@ export class PoolView {
 
 export class InstancePool {
   readonly mesh: Mesh;
-  /** What the graphics card gets: place and size, then angle and ground height. */
+  readonly geometry: InstancedBufferGeometry;
+  /** What the graphics card gets: place and size, then angle, ground height and kind. */
   private readonly inst: InstancedBufferAttribute;
   private readonly extra: InstancedBufferAttribute;
   /** The same for every slot. */
@@ -117,35 +124,43 @@ export class InstancePool {
   mapped = true;
 
   constructor(
-    readonly geometry: BufferGeometry,
+    shape: BufferGeometry,
     readonly capacity: number,
+    kind = 0,
   ) {
     const room = Math.max(LEAST, capacity);
     this.places = new Float32Array(room * 4);
     this.more = new Float32Array(room * 2);
     this.picked = new Uint32Array(room);
     this.inst = new InstancedBufferAttribute(new Float32Array(room * 4), 4);
-    this.extra = new InstancedBufferAttribute(new Float32Array(room * 2), 2);
+    this.extra = new InstancedBufferAttribute(new Float32Array(room * 3), 3);
+    for (let i = 0; i < room; i++) this.extra.array[i * 3 + 2] = kind;
     this.inst.setUsage(DynamicDrawUsage);
     this.extra.setUsage(DynamicDrawUsage);
-    if (geometry.getAttribute('position')) geometry.computeBoundingSphere();
-    const ball = geometry.boundingSphere;
+    if (shape.getAttribute('position')) shape.computeBoundingSphere();
+    const ball = shape.boundingSphere;
     this.reach = ball ? ball.center.length() + ball.radius : 1;
-    this.mesh = new Mesh(geometry);
-    // On show with two of no size until the first look, so its shaders are ready before the first real one.
-    this.mesh.count = LEAST;
+    this.geometry = this.wear(shape);
+    this.mesh = still(new Mesh(this.geometry));
     this.mesh.frustumCulled = false;
     this.mesh.matrixAutoUpdate = false;
-    this.mesh.onBeforeShadow = () => void (this.mesh.count = Math.max(LEAST, this.shadowCount));
-    this.mesh.onAfterShadow = () => void (this.mesh.count = Math.max(LEAST, this.mainCount));
+    this.mesh.onBeforeShadow = () => void (this.geometry.instanceCount = Math.max(LEAST, this.shadowCount));
+    this.mesh.onAfterShadow = () => void (this.geometry.instanceCount = Math.max(LEAST, this.mainCount));
   }
 
-  instNode(): Node<'vec4'> {
-    return instancedBufferAttribute(this.inst, 'vec4') as unknown as Node<'vec4'>;
-  }
-
-  extraNode(): Node<'vec2'> {
-    return instancedBufferAttribute(this.extra, 'vec2') as unknown as Node<'vec2'>;
+  /**
+   * A shape with this pool's places on it. They are read from the geometry, and
+   * its parts are always in the same order, so that pools with the same material
+   * also share its shader.
+   */
+  wear(shape: BufferGeometry): InstancedBufferGeometry {
+    const g = new InstancedBufferGeometry();
+    for (const name of Object.keys(shape.attributes).sort()) g.setAttribute(name, shape.getAttribute(name));
+    if (shape.index) g.setIndex(shape.index);
+    g.setAttribute('place', this.inst);
+    g.setAttribute('more', this.extra);
+    g.instanceCount = LEAST;
+    return g;
   }
 
   alloc(): number {
@@ -206,8 +221,8 @@ export class InstancePool {
       if (!kind) continue;
       const k = next[kind]!++;
       for (let c = 0; c < 4; c++) a[k * 4 + c] = p[i * 4 + c]!;
-      b[k * 2] = more[i * 2]!;
-      b[k * 2 + 1] = more[i * 2 + 1]!;
+      b[k * 3] = more[i * 2]!;
+      b[k * 3 + 1] = more[i * 2 + 1]!;
     }
     this.shadowCount = shadow;
     this.mainCount = shadow + main;
@@ -224,8 +239,32 @@ export class InstancePool {
 
   /** Switches between what the minimap draws (true) and the main view. */
   forMap(on: boolean): void {
-    const n = on ? this.mapCount : this.mainCount;
-    this.mesh.count = Math.max(LEAST, n);
+    const n = on ? (this.mapped ? this.mapCount : 0) : this.mainCount;
+    this.geometry.instanceCount = Math.max(LEAST, n);
     this.mesh.visible = this.enabled && n > 0;
   }
+}
+
+const _m = new Matrix4();
+const _v = new Vector3();
+
+/**
+ * For the few things with an InstancedMesh of their own: takes a mesh out of the picture while none
+ * of what is in it can be seen, nor its shadow. By its layer, as `visible` is its owner's.
+ */
+export function lookAtMesh(m: InstancedMesh, view: PoolView, layer: number): void {
+  if (!m.visible) return;
+  if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+  const ball = m.geometry.boundingSphere!;
+  let seen = false;
+  for (let i = 0; i < m.count && !seen; i++) {
+    m.getMatrixAt(i, _m);
+    const size = _m.getMaxScaleOnAxis();
+    if (size === 0) continue;
+    const { x, y, z } = _v.copy(ball.center).applyMatrix4(_m);
+    const r = ball.radius * size;
+    seen = view.sees(x, y, z, r) || (m.castShadow && view.shades(x, y, z, r));
+  }
+  if (seen) m.layers.set(layer);
+  else m.layers.disableAll();
 }

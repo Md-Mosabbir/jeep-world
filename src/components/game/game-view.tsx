@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AirHud } from '@/components/hud/air-hud';
+import { BenchView } from '@/components/hud/bench-view';
 import { BoostMeter } from '@/components/hud/boost-meter';
 import { FriendsPanel } from '@/components/friends/friends-panel';
 import { TornadoArrow } from '@/components/hud/tornado-arrow';
@@ -13,13 +14,14 @@ import { HomeMenu } from '@/components/menu/home-menu';
 import menu from '@/components/menu/menu.module.css';
 import { RaceHud } from '@/components/race/race-hud';
 import { RacePanel } from '@/components/race/race-panel';
+import type { BenchResult } from '@/game/benchmark';
 import { loadQuality, saveQuality } from '@/game/graphics';
 import { cleanCode } from '@/game/net/identity';
 import { defaultBindings, loadBindings, saveBindings, type Bindings } from '@/game/input/bindings';
 import type { QualityName } from '@/game/scene/quality';
 import { useGame } from './use-game';
 
-type Screen = 'home' | 'controls' | 'graphics' | 'friends' | 'race' | 'drive';
+type Screen = 'home' | 'controls' | 'graphics' | 'friends' | 'race' | 'drive' | 'bench';
 
 /** The whole game: the world, and the menus and meters over it. The world drives itself behind the menus. */
 export function GameView() {
@@ -29,6 +31,7 @@ export function GameView() {
   const [screen, setScreen] = useState<Screen>('home');
   const [started, setStarted] = useState(false);
   const [bindings, setBindings] = useState<Bindings>(defaultBindings);
+  const [bench, setBench] = useState<BenchResult | null>(null);
   const driving = screen === 'drive';
 
   // After mounting, so the server and the first browser render agree.
@@ -105,7 +108,16 @@ export function GameView() {
         </>
       )}
       {game && <Notice session={game.session} />}
-      {!error && !driving && (
+      {game && screen === 'bench' && (
+        <BenchView
+          game={game}
+          onDone={r => {
+            if (r) setBench(r);
+            setScreen('graphics');
+          }}
+        />
+      )}
+      {!error && !driving && screen !== 'bench' && (
         <div className={menu.overlay}>
           {screen === 'home' && (
             <HomeMenu ready={!!game} started={started} onPlay={play} onFriends={() => setScreen('friends')} onRace={() => setScreen('race')} onGraphics={() => setScreen('graphics')} onControls={() => setScreen('controls')} />
@@ -115,7 +127,7 @@ export function GameView() {
           )}
           {screen === 'race' && game && <RacePanel game={game} onBack={() => setScreen('home')} />}
           {screen === 'graphics' && quality && (
-            <GraphicsPanel quality={quality} ready={!!game} together={!!game?.session.view.players.length} onChange={changeQuality} onBack={() => setScreen('home')} />
+            <GraphicsPanel quality={quality} ready={!!game} together={!!game?.session.view.players.length} result={bench} canBench={!game?.session.view.players.length && !game?.session.view.race} onBench={() => setScreen('bench')} onChange={changeQuality} onBack={() => setScreen('home')} />
           )}
           {screen === 'controls' && (
             <ControlsPanel bindings={bindings} onChange={changeKeys} onBack={() => setScreen('home')} />

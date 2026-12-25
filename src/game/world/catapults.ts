@@ -54,7 +54,7 @@ export interface PadLand {
   roadDistance(x: number, z: number): number;
   nearLake(x: number, z: number, room: number): boolean;
   sites: {
-    structuresNear(x: number, z: number, room: number): Structure[];
+    structuresNear(x: number, z: number, room: number): readonly Structure[];
     cavesNear(x: number, z: number, room?: number): Cave[];
   };
 }

@@ -40,6 +40,8 @@ export function createComposite(inputs: CompositeInputs) {
   );
   /** 0 = fresh, 1 = the minimap job has been starved a long time. */
   const mapStale = uniform(0).setGroup(renderGroup);
+  /** How the minimap's picture is turned (xy) and slid (zw) on its way to the screen. */
+  const mapTurn = uniform(new Vector4(1, 0, 0, 0)).setGroup(renderGroup);
   /** How much of the glow is laid over the picture. A storm glows more. */
   const glow = uniform(0.22).setGroup(renderGroup);
   const u = screenUV;
@@ -56,7 +58,11 @@ export function createComposite(inputs: CompositeInputs) {
   const p = u.sub(vec2(mapRect.x, mapRect.y)).div(vec2(mapRect.z, mapRect.w));
   const r = length(p);
   const inside = float(1).sub(smoothstep(0.97, 1.0, r));
-  let m = texture(inputs.minimap, p.mul(0.5).add(0.5)).rgb;
+  const q = vec2(
+    p.x.mul(mapTurn.x).add(p.y.mul(mapTurn.y)).sub(mapTurn.z),
+    p.y.mul(mapTurn.x).sub(p.x.mul(mapTurn.y)).sub(mapTurn.w),
+  );
+  let m = texture(inputs.minimap, q.mul(0.5).add(0.5)).rgb;
   const grey = vec3(luminance(m));
   m = mix(m, grey.mul(vec3(1.0, 0.97, 0.92)), mapStale.mul(0.85));
   // Jeep arrow at the centre, pointing up (the map turns with the jeep).
@@ -84,6 +90,13 @@ export function createComposite(inputs: CompositeInputs) {
     mapStale,
     glow,
     mapRect,
+    /**
+     * The picture has north (+z) at the top; the map has the way the jeep faces there.
+     * `scale`: the share of the picture the map shows. `dx`, `dz`: how far the jeep has gone since, in half pictures.
+     */
+    turnMap(scale: number, forwardX: number, forwardZ: number, dx: number, dz: number) {
+      mapTurn.value.set(scale * forwardZ, scale * forwardX, dx, dz);
+    },
     /** Places the minimap in the top-right corner for a canvas of w × h CSS px. */
     resize(w: number, h: number) {
       const px = Math.max(64, Math.min(170, Math.min(w, h) * 0.26));

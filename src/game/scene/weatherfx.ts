@@ -88,14 +88,14 @@ const PATCHES = RAIN_SIZE / PATCH;
 export class RainLines {
   readonly mesh: Mesh;
   /** His 0.015 m; ours wider, as our camera sits further back. */
-  readonly thickness = uniform(0.022);
-  readonly elevation = uniform(RAIN_TOP);
-  readonly incline = uniform(0.2);
-  readonly length = uniform(2);
+  readonly thickness = uniform(0.022).setGroup(renderGroup);
+  readonly elevation = uniform(RAIN_TOP).setGroup(renderGroup);
+  readonly incline = uniform(0.2).setGroup(renderGroup);
+  readonly length = uniform(2).setGroup(renderGroup);
   readonly localTime = uniform(0).setGroup(renderGroup);
-  readonly visibleRatio = uniform(0);
+  readonly visibleRatio = uniform(0).setGroup(renderGroup);
   /** 1 for snow: lighter, rounder flakes. */
-  readonly snowy = uniform(0);
+  readonly snowy = uniform(0).setGroup(renderGroup);
   speed = 0.25;
   private readonly drops: InstancedBufferAttribute;
   /** The drops of each patch, and how far its loop has moved it. */
@@ -335,9 +335,9 @@ interface Strike {
 export class Lightnings {
   /** His clock (elapsedScaledUniform), moved by the weather job. */
   readonly clock = uniform(0).setGroup(renderGroup);
-  readonly colorA = uniform(color("#ff4c00"));
-  readonly colorB = uniform(color("#5180ff"));
-  readonly intensity = uniform(3);
+  readonly colorA = uniform(color("#ff4c00")).setGroup(renderGroup);
+  readonly colorB = uniform(color("#5180ff")).setGroup(renderGroup);
+  readonly intensity = uniform(3).setGroup(renderGroup);
   /** Ours: 1 at a strike, fading out; lights the sky and the ground. */
   flash = 0;
   /** Strikes started so far. */
@@ -400,9 +400,9 @@ export class Lightnings {
 
     const bright = (c: Node<"vec3">) => c.div(luminance(c)).mul(this.intensity);
     for (let s = 0; s < 3; s++) {
-      const start = uniform(-100);
-      const centre = uniform(new Vector3());
-      const wide = uniform(1);
+      const start = uniform(-100).setGroup(renderGroup);
+      const centre = uniform(new Vector3()).setGroup(renderGroup);
+      const wide = uniform(1).setGroup(renderGroup);
       const local = this.clock.sub(start);
 
       // Anticipation: sparks rise for his five seconds and shrink away in the second half.

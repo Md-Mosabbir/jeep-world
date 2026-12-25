@@ -20,6 +20,8 @@ const TRIES = 8;
 const CASTLE_TRIES = 6;
 /** Castles keep this far from the edge of their square (m). */
 const CASTLE_ROOM = 48;
+/** Places are found this many squares ahead of the jeep. */
+const AHEAD = 3;
 
 export interface Structure {
   kind: StructureKind;
@@ -48,10 +50,10 @@ export interface Land {
 }
 
 export class Sites {
-  private readonly structures = new Map<string, Structure | null>();
-  private readonly wanted = new Map<string, Structure | null>();
-  private readonly castles = new Map<string, Structure | null>();
-  private readonly caves = new Map<string, Cave | null>();
+  private readonly structures = new Map<number, Structure | null>();
+  private readonly wanted = new Map<number, Structure | null>();
+  private readonly castles = new Map<number, Structure | null>();
+  private readonly caves = new Map<number, Cave | null>();
 
   private planning: { i: number; j: number; steps: Generator<void, Cave | null> } | null = null;
 
@@ -63,16 +65,18 @@ export class Sites {
 
   /**
    * Works on the caves of the land further ahead for up to `ms`, so that none
-   * has to be found all at once when the land under it is asked for.
+   * has to be found all at once when the land under it is asked for. Places
+   * are found ahead in the same way, one square of them a frame.
    */
   planAhead(x: number, z: number, ms: number): void {
     const t0 = performance.now();
+    if (this.placeAhead(x, z)) return;
     if (!this.planning) {
       const [ci, cj] = [Math.floor(x / CAVE_CELL), Math.floor(z / CAVE_CELL)];
       for (let r = 0; r <= 2 && !this.planning; r++)
         for (let i = ci - r; i <= ci + r && !this.planning; i++)
           for (let j = cj - r; j <= cj + r; j++) {
-            if (this.caves.has(`${i},${j}`)) continue;
+            if (this.caves.has(keyOf(i, j))) continue;
             this.planning = { i, j, steps: planSteps(this.land, i, j) };
             break;
           }
@@ -87,18 +91,64 @@ export class Sites {
     }
   }
 
+  private placed = '';
+
+  /** Does one step of the nearest square whose place isn't known yet; false when all near are. */
+  private placeAhead(x: number, z: number): boolean {
+    const [ci, cj] = [Math.floor(x / STRUCTURE_CELL), Math.floor(z / STRUCTURE_CELL)];
+    const at = `${ci},${cj}`;
+    if (at === this.placed) return false;
+    for (let r = 0; r <= AHEAD; r++)
+      for (let i = ci - r; i <= ci + r; i++)
+        for (let j = cj - r; j <= cj + r; j++) {
+          if (this.structures.has(keyOf(i, j))) continue;
+          // Each needs to know of the castles that would stand around it: those one at a time first.
+          for (let a = i - 2; a <= i + 2; a++)
+            for (let b = j - 2; b <= j + 1; b++)
+              if (!this.wanted.has(keyOf(a, b))) {
+                this.wouldBeCastle(a, b);
+                return true;
+              }
+          this.structureIn(i, j);
+          return true;
+        }
+    this.placed = at;
+    return false;
+  }
+
   structureIn(i: number, j: number): Structure | null {
     return cached(this.structures, i, j, () => this.planStructure(i, j));
   }
 
-  structuresNear(x: number, z: number, room: number): Structure[] {
-    return around(x, z, room, STRUCTURE_CELL, (i, j) => this.structureIn(i, j));
+  /** The last answer, and the squares it was for: whoever asks next is mostly a step away. */
+  private readonly last = { i0: 1, i1: 0, j0: 0, j1: 0, found: [] as readonly Structure[] };
+
+  structuresNear(x: number, z: number, room: number): readonly Structure[] {
+    const { last } = this;
+    const i0 = Math.floor((x - room) / STRUCTURE_CELL);
+    const i1 = Math.floor((x + room) / STRUCTURE_CELL);
+    const j0 = Math.floor((z - room) / STRUCTURE_CELL);
+    const j1 = Math.floor((z + room) / STRUCTURE_CELL);
+    if (last.i0 === i0 && last.i1 === i1 && last.j0 === j0 && last.j1 === j1) return last.found;
+    const found: Structure[] = [];
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const s = this.structureIn(i, j);
+        if (s) found.push(s);
+      }
+    Object.assign(last, { i0, i1, j0, j1, found });
+    return found;
   }
 
   cavesNear(x: number, z: number, room = CAVE_BOUND): Cave[] {
-    return around(x, z, room, CAVE_CELL, (i, j) => this.caveIn(i, j)).filter(
-      c => Math.hypot(c.x - x, c.z - z) < room,
-    );
+    const out: Cave[] = [];
+    const [i1, j1] = [Math.floor((x + room) / CAVE_CELL), Math.floor((z + room) / CAVE_CELL)];
+    for (let j = Math.floor((z - room) / CAVE_CELL); j <= j1; j++)
+      for (let i = Math.floor((x - room) / CAVE_CELL); i <= i1; i++) {
+        const c = this.caveIn(i, j);
+        if (c && Math.hypot(c.x - x, c.z - z) < room) out.push(c);
+      }
+    return out;
   }
 
   private planStructure(i: number, j: number): Structure | null {
@@ -237,8 +287,11 @@ function firstOf<T>(tries: number, make: (n: number) => T | null): T | null {
   return null;
 }
 
-function cached<T>(map: Map<string, T | null>, i: number, j: number, make: () => T | null): T | null {
-  const key = `${i},${j}`;
+/** A square's own number. Squares are over 100 m wide, so this many of them reach further than numbers stay exact enough to drive on. */
+const keyOf = (i: number, j: number) => (i + 0x800000) * 0x1000000 + (j + 0x800000);
+
+function cached<T>(map: Map<number, T | null>, i: number, j: number, make: () => T | null): T | null {
+  const key = keyOf(i, j);
   let v = map.get(key);
   if (v === undefined) {
     if (map.size > 2048) map.clear();
@@ -246,14 +299,4 @@ function cached<T>(map: Map<string, T | null>, i: number, j: number, make: () =>
     map.set(key, v);
   }
   return v;
-}
-
-function around<T>(x: number, z: number, room: number, cell: number, get: (i: number, j: number) => T | null): T[] {
-  const out: T[] = [];
-  for (let j = Math.floor((z - room) / cell); j <= Math.floor((z + room) / cell); j++)
-    for (let i = Math.floor((x - room) / cell); i <= Math.floor((x + room) / cell); i++) {
-      const v = get(i, j);
-      if (v) out.push(v);
-    }
-  return out;
 }
