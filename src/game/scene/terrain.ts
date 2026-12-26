@@ -144,6 +144,13 @@ const LAKE_REACH = 1.8;
 export const MOWN_EVERY = 15;
 
 /**
+ * Layers of noise in the hills, each half as wide as the one before. Bruno's six reach
+ * down to bumps 9 m wide, about one a second at speed; four stop at 39 m, so there is
+ * time to take off, spin and land.
+ */
+const HILL_LAYERS = 4;
+
+/**
  * One seeded world. Everything is a pure function of the seed and (x, z),
  * so chunks built in any order, at any time, line up exactly.
  */
@@ -194,7 +201,7 @@ export class World {
    * lies in calm valleys and a few places rise into mountains.
    * Ours: lower near the road, and some knolls and bumps to jump off.
    */
-  hills(x: number, z: number, layers = 6): number {
+  hills(x: number, z: number, layers = HILL_LAYERS): number {
     const n = this.n1.fbm(x * 0.003, z * 0.003, layers, 0.45, 2.05);
     const wild = 0.4 + 0.6 * smooth(25, 260, Math.abs(x - this.roadX(z)));
     const knolls = this.n3.fbm(x / 140 + 7.7, z / 140 - 2.3, 2, 0.4) * 8;
@@ -272,7 +279,19 @@ export class World {
       h += w.ember * ridge ** 3 * 14;
     }
     if (w.hollow > 0.02) h += w.hollow * 5 * smooth(0.1, 0.5, this.n1.noise(x / 80 + 2, z / 80 - 5));
+    h += this.rough(x, z, w);
     return h * far;
+  }
+
+  /**
+   * Bumps to hop over, in a few patches and only where the land would have them: broken
+   * rock, cooled lava, wind-blown sand and snow. The green land rolls without them.
+   */
+  private rough(x: number, z: number, w: Readonly<Weights>): number {
+    const wild = w.badlands + w.cinder + w.ember + 0.8 * (w.desert + w.snow);
+    if (wild < 0.02) return 0;
+    const patch = smooth(0.6, 0.72, this.n3.noise(x / 170 + 21.4, z / 170 - 6.8));
+    return patch === 0 ? 0 : wild * patch * 1.9 * this.n2.noise(x / 13 - 3.1, z / 13 + 8.6);
   }
 
   /** Whether a lake lies within `room` metres. */

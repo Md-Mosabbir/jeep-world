@@ -185,7 +185,7 @@ describe('caves', () => {
   }, 30000);
 
   it('makes the jeep hop on lava, and carries it on the steps', () => {
-    expect(inHall(of('ember'), 72, 21, 2, 1).powers.bounces).toBeGreaterThan(0);
+    expect(inHall(of('ember'), 72, 24, 2, 1).powers.bounces).toBeGreaterThan(0);
     expect(inHall(of('ember'), 78, 12, 2, 2).powers.bounces).toBe(0);
   }, 30000);
 

@@ -8,7 +8,7 @@ import { MAX_POINTS } from '../race/course';
 import { cleanCode, cleanName, type Player } from './identity';
 
 /** Raise this when messages or the world itself change, so old and new pages don't mix. */
-export const VERSION = 9;
+export const VERSION = 10;
 export const MAX_PLAYERS = 8;
 
 /** Sender's clock (ms), x, y, z, quaternion x y z w, steering angle, speed, its signs (boost, horn, indicators, brakes), the four springs' lengths. */
